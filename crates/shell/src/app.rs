@@ -343,9 +343,12 @@ impl App {
         app
     }
 
-    /// The apps' accent: the one picked under Accent, or the wallpaper's.
-    fn apps_accent(ui_accent: &str, roles: Roles) -> Rgb {
-        kit::style::custom_accent(ui_accent).map_or(roles.primary, |(a, _)| a)
+    /// `roles` with the accent picked under Accent (or by a mode) in place of the wallpaper's.
+    fn accented(ui_accent: &str, roles: Roles) -> Roles {
+        match kit::style::custom_accent(ui_accent) {
+            Some((primary, on)) => Roles { primary, on_accent: Rgb::hex(on).expect("valid accent text color"), ..roles },
+            None => roles,
+        }
     }
 
     /// "frosted" is what older configs chose; it reads as tinted.
@@ -354,22 +357,23 @@ impl App {
     }
 
     /// Shell surfaces in the apps' colors: Black, Graphite or Tinted with the apps' accent.
-    fn surface(surface: &str, ui_accent: &str, roles: Roles) -> Rgb {
-        kit::style::base_color(Self::surface_name(surface), Self::apps_accent(ui_accent, roles))
+    fn surface(surface: &str, roles: Roles) -> Rgb {
+        kit::style::base_color(Self::surface_name(surface), roles.primary)
     }
 
     /// The shell's palette. On a surface in the apps' colors, its tiles are the apps' cards.
     fn palette_for(cfg: &Config, surface: &str, ui_accent: &str, roles: Roles, frosted: bool, wide: bool) -> Palette {
-        let mut palette = Palette::new(roles, Self::body_for(cfg, surface, ui_accent, roles, frosted, wide));
+        let roles = Self::accented(ui_accent, roles);
+        let mut palette = Palette::new(roles, Self::body_for(cfg, surface, roles, frosted, wide));
         if wide || (cfg.dock == Dock::Screen && !frosted) {
-            palette.card = kit::style::card_color(Self::surface_name(surface), Self::apps_accent(ui_accent, roles));
+            palette.card = kit::style::card_color(Self::surface_name(surface), roles.primary);
         }
         palette
     }
 
-    fn body_for(cfg: &Config, surface: &str, ui_accent: &str, roles: Roles, frosted: bool, wide: bool) -> Rgb {
+    fn body_for(cfg: &Config, surface: &str, roles: Roles, frosted: bool, wide: bool) -> Rgb {
         if wide {
-            return Self::surface(surface, ui_accent, roles);
+            return Self::surface(surface, roles);
         }
         match cfg.dock {
             Dock::Bar => cfg
@@ -377,8 +381,8 @@ impl App {
                 .as_deref()
                 .and_then(Rgb::hex)
                 .unwrap_or_else(|| roles.surface_high.mix(roles.surface, 0.47)),
-            Dock::Screen if frosted => Self::surface(surface, ui_accent, roles).alpha(1.0 - cfg.glass.clamp(0.0, 0.6)),
-            Dock::Screen => Self::surface(surface, ui_accent, roles),
+            Dock::Screen if frosted => Self::surface(surface, roles).alpha(1.0 - cfg.glass.clamp(0.0, 0.6)),
+            Dock::Screen => Self::surface(surface, roles),
         }
     }
 
@@ -390,13 +394,7 @@ impl App {
             let p = self.prefs.borrow();
             (p.surface.clone(), p.ui_accent.clone(), p.wide(&self.cfg))
         };
-        let mut next = Self::palette_for(&self.cfg, &surface, &ui_accent, roles, frosted, wide);
-        // Keep the wallpaper roles intact so leaving a mode restores the shell palette.
-        if let Some((accent, on)) = self.prefs.borrow().modes.current_raw()
-            .and_then(|m| m.accent.as_deref()).and_then(kit::style::custom_accent) {
-            next.accent = accent;
-            next.on_accent = Rgb::hex(on).expect("valid accent text color");
-        }
+        let next = Self::palette_for(&self.cfg, &surface, &ui_accent, roles, frosted, wide);
         let now = Self::now();
         let shown = if self.notches.borrow().is_empty() { next } else { self.palette_at(now) };
         self.palette_from.set(shown);
@@ -557,14 +555,9 @@ impl App {
         kit::hidden::hidden(id, &p.apps_hidden, &p.apps_shown)
     }
 
-    /// Game Bar is an app surface, so use the Apps accent and card color.
-    pub fn gamebar_palette(&self, mut palette: Palette) -> Palette {
-        let prefs = self.prefs.borrow();
-        if let Some((accent, on_accent)) = kit::style::custom_accent(&prefs.ui_accent) {
-            palette.accent = accent;
-            palette.on_accent = Rgb::hex(on_accent).expect("valid accent text color");
-        }
-        palette.on_body(kit::style::card_color(&prefs.ui_surface, palette.accent))
+    /// Game Bar is an app surface, so use the apps' card color.
+    pub fn gamebar_palette(&self, palette: Palette) -> Palette {
+        palette.on_body(kit::style::card_color(&self.prefs.borrow().ui_surface, palette.accent))
     }
 
     /// Screen edges and corners stay quiet while a fullscreen app is up, unless the user allows them.
@@ -679,8 +672,6 @@ impl App {
         kit::app::trim_later(2500);
         crate::screens::set_chosen(&next.primary_monitor);
         let before = self.prefs.replace(next.clone());
-        let mode_accent_changed = before.modes.current_raw().and_then(|m| m.accent.as_ref())
-            != next.modes.current_raw().and_then(|m| m.accent.as_ref());
         if before.modes != next.modes {
             crate::modes::apply(self, Some(&before.modes), &next.modes);
         }
@@ -712,8 +703,7 @@ impl App {
             }
         }
         let restyle = before.style != next.style || before.under != next.under || before.menubar != next.menubar || before.menubar_hide != next.menubar_hide || before.bar_spaces != next.bar_spaces || before.notch_spaces != next.notch_spaces || (next.wide(&self.cfg) && before.wide_height != next.wide_height);
-        // A Tinted shell takes the apps' accent, so a new accent recolors it too.
-        if mode_accent_changed || before.surface != next.surface || before.ui_accent != next.ui_accent || restyle || effects_changed {
+        if before.surface != next.surface || before.ui_accent != next.ui_accent || restyle || effects_changed {
             self.set_roles(self.roles.get());
         }
         // Roundness changes reshape the notch at once (restyle retargets its corner radius) and
@@ -1087,4 +1077,27 @@ pub enum Ending {
     Clicked,
     Closed,
     Action(String),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn palette(accent: &str, surface: &str, wide: bool) -> Palette {
+        App::palette_for(&toml::from_str("").unwrap(), surface, accent, Roles::default(), false, wide)
+    }
+
+    #[test]
+    fn the_chosen_accent_colors_the_shell_and_the_wallpaper_does_without_one() {
+        let (wall, yellow) = (Roles::default(), Rgb::hex("#f7d154").unwrap());
+        for wide in [false, true] {
+            for surface in ["black", "graphite", "tinted"] {
+                let picked = palette("#f7d154", surface, wide);
+                assert_eq!(picked.accent.rgba(), yellow.rgba());
+                assert_eq!(picked.on_accent.rgba(), Rgb::hex("#141414").unwrap().rgba(), "dark text on a light accent");
+                let own = palette("wallpaper", surface, wide);
+                assert_eq!((own.accent.rgba(), own.on_accent.rgba()), (wall.primary.rgba(), wall.on_accent.rgba()));
+            }
+        }
+    }
 }
