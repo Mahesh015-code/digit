@@ -1457,12 +1457,11 @@ list.places row:selected {{ background: alpha({main}, 0.15); color: {main}; }}
 list.places row:selected .place-icon {{ font-variation-settings: "FILL" 1; }}
 .side-head {{ font-size: 14px; font-weight: 600; color: {main}; }}
 .place-icon {{ font-size: 19px; }}
-.usage levelbar trough {{ min-height: 3px; border-radius: 2px; background: alpha({main}, 0.12); border: none; box-shadow: none; padding: 0; }}
-.usage levelbar block {{ min-height: 3px; border-radius: 2px; border: none; }}
-.usage levelbar block.filled {{ background: alpha({main}, 0.55); }}
-.usage levelbar block.nearly-full {{ background: {risk}; }}
-.usage levelbar block.empty {{ background: transparent; }}
-.usage-free {{ font-size: 11px; color: {meta}; }}
+list.places row.device {{ padding: 6px 10px 6px 7px; }}
+.ring {{ background: alpha({main}, 0.05); border-radius: 999px; color: {main}; }}
+.ring .sym {{ font-size: 16px; font-variation-settings: "FILL" 1; }}
+.ring .full, .drive-free.full {{ color: {risk}; }}
+.drive-free {{ font-size: 11.5px; font-weight: 450; color: {meta}; }}
 list.places row button.ctl {{ min-width: 24px; min-height: 24px; }}
 .pane {{ background: mix(@d_base, @d_card, 0.35); border-radius: var(--r-card); margin: 0 8px 8px 0; }}
 gridview.grid, columnview.list, columnview.list listview {{ background: transparent; color: {main}; }}
