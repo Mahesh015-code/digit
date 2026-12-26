@@ -11,6 +11,7 @@ mod pane;
 mod popup;
 mod search;
 mod side;
+mod tabs;
 mod thumbs;
 mod tools;
 mod unpack;
@@ -39,11 +40,16 @@ pub const APP_ID: &str = "dev.digit.Files";
 struct Tab {
     pane: Rc<Pane>,
     title: gtk::Label,
+    label: gtk::Box,
 }
 
 /// One side of the window: its own row of tabs. Split view shows two of these.
 struct Column {
-    notebook: gtk::Notebook,
+    root: gtk::Box,
+    strip: tabs::Strip,
+    pages: gtk::Stack,
+    /// Which of `tabs` is open.
+    at: Cell<usize>,
     tabs: RefCell<Vec<Rc<Tab>>>,
 }
 
@@ -102,8 +108,16 @@ fn column() -> Option<Rc<Column>> {
 
 impl Column {
     fn tab(&self) -> Option<Rc<Tab>> {
-        let i = self.notebook.current_page()? as usize;
-        self.tabs.borrow().get(i).cloned()
+        self.tabs.borrow().get(self.at.get()).cloned()
+    }
+
+    /// Opens the tab at `i`, its folder coming in from the side it's on.
+    fn open(&self, i: usize) {
+        let Some(t) = self.tabs.borrow().get(i).cloned() else { return };
+        let was = self.at.replace(i);
+        self.pages.set_transition_type(if i >= was { gtk::StackTransitionType::SlideLeft } else { gtk::StackTransitionType::SlideRight });
+        self.pages.set_visible_child(&t.pane.root);
+        self.strip.show_tab(&t.label);
     }
 }
 
@@ -497,31 +511,20 @@ pub fn new_tab(file: &gio::File) {
 
 fn add_tab(c: &Rc<Column>, file: &gio::File) {
     let pane = Pane::new(file);
-    let label = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    let label = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(6).css_name("tab").accessible_role(gtk::AccessibleRole::Tab).build();
     let title = kit::ui::text(&title_of(file), "");
     title.set_ellipsize(pango::EllipsizeMode::End);
-    title.set_width_chars(10);
-    title.set_max_width_chars(24);
+    title.set_hexpand(true);
     label.append(&title);
     let x = kit::app::control("close", "");
     x.add_css_class("tab-close");
     label.append(&x);
-    let tab = Rc::new(Tab { pane: pane.clone(), title });
-    let n = c.notebook.append_page(&pane.root, Some(&label));
-    c.notebook.set_tab_reorderable(&pane.root, true);
-    c.tabs.borrow_mut().insert(n as usize, tab);
     let page = pane.root.clone().upcast::<gtk::Widget>();
-    let pg = page.clone();
-    x.connect_clicked(move |_| close_tab(&pg));
-    let middle = gtk::GestureClick::new();
-    middle.set_button(2);
-    middle.connect_released(move |g, _, _, _| {
-        g.set_state(gtk::EventSequenceState::Claimed);
-        close_tab(&page);
-    });
-    label.add_controller(middle);
-    c.notebook.set_show_tabs(c.notebook.n_pages() > 1);
-    c.notebook.set_current_page(Some(n));
+    x.connect_clicked(move |_| close_tab(&page));
+    c.tabs.borrow_mut().push(Rc::new(Tab { pane: pane.clone(), title, label: label.clone() }));
+    c.pages.add_child(&pane.root);
+    c.strip.add(&label);
+    c.open(c.tabs.borrow().len() - 1);
     pane.focus();
     focus_pane(&pane);
     mark_focus();
@@ -530,9 +533,9 @@ fn add_tab(c: &Rc<Column>, file: &gio::File) {
 
 fn close_tab(page: &gtk::Widget) {
     let Some(f) = files() else { return };
-    let Some(c) = f.columns.borrow().iter().find(|c| c.notebook.page_num(page).is_some()).cloned() else { return };
-    let Some(i) = c.notebook.page_num(page) else { return };
-    if c.notebook.n_pages() <= 1 {
+    let place = |c: &Rc<Column>| c.tabs.borrow().iter().position(|t| t.pane.root.upcast_ref::<gtk::Widget>() == page);
+    let Some((c, i)) = f.columns.borrow().iter().find_map(|c| Some((c.clone(), place(c)?))) else { return };
+    if c.tabs.borrow().len() <= 1 {
         if f.columns.borrow().len() > 1 {
             close_column(&c);
         } else {
@@ -540,43 +543,65 @@ fn close_tab(page: &gtk::Widget) {
         }
         return;
     }
-    c.notebook.remove_page(Some(i));
-    c.tabs.borrow_mut().remove(i as usize);
-    c.notebook.set_show_tabs(c.notebook.n_pages() > 1);
+    let gone = c.tabs.borrow_mut().remove(i);
+    let here = c.at.get();
+    if i == here {
+        // The next one takes over, or the one before the last.
+        let next = i.min(c.tabs.borrow().len() - 1);
+        c.at.set(if next < i { i } else { 0 });
+        c.open(next);
+        pick(&c);
+    } else if i < here {
+        c.at.set(here - 1);
+    }
+    c.strip.remove(&gone.label);
+    // Its folder goes once it has slid away.
+    let (pages, root) = (c.pages.clone(), gone.pane.root.clone());
+    let wait = if kit::motion::reduced() || i != here { 0 } else { tabs::MOVE_MS as u64 + 40 };
+    glib::timeout_add_local_once(std::time::Duration::from_millis(wait), move || pages.remove(&root));
     kit::app::trim_later(800);
     sync();
 }
 
+/// The folder open in `c` becomes the one worked in.
+fn pick(c: &Rc<Column>) {
+    let Some(t) = c.tab() else { return };
+    t.pane.focus();
+    focus_pane(&t.pane);
+    sync();
+}
+
 fn new_column() -> Rc<Column> {
-    let notebook = gtk::Notebook::new();
-    notebook.set_show_border(false);
-    notebook.set_show_tabs(false);
-    notebook.set_scrollable(true);
-    notebook.set_hexpand(true);
-    notebook.set_vexpand(true);
-    let c = Rc::new(Column { notebook: notebook.clone(), tabs: RefCell::new(Vec::new()) });
-    let weak = Rc::downgrade(&c);
-    notebook.connect_switch_page(move |_, page, _| {
-        let Some(c) = weak.upgrade() else { return };
-        let picked = c.tabs.borrow().iter().find(|t| t.pane.root.upcast_ref::<gtk::Widget>() == page).map(|t| t.pane.clone());
-        glib::idle_add_local_once(move || {
-            if let Some(p) = picked {
-                focus_pane(&p);
-            }
-            sync();
-        });
-    });
-    let weak = Rc::downgrade(&c);
-    notebook.connect_page_reordered(move |_, child, to| {
-        let Some(c) = weak.upgrade() else { return };
-        let mut tabs = c.tabs.borrow_mut();
-        if let Some(from) = tabs.iter().position(|t| t.pane.root.upcast_ref::<gtk::Widget>() == child) {
-            let t = tabs.remove(from);
-            let at = (to as usize).min(tabs.len());
-            tabs.insert(at, t);
-        }
-    });
-    c
+    let pages = gtk::Stack::new();
+    pages.set_transition_duration(tabs::MOVE_MS as u32);
+    pages.set_hexpand(true);
+    pages.set_vexpand(true);
+    let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    Rc::new_cyclic(|weak: &std::rc::Weak<Column>| {
+        let (open, close, order) = (weak.clone(), weak.clone(), weak.clone());
+        let strip = tabs::Strip::new(
+            move |i| {
+                let Some(c) = open.upgrade() else { return };
+                c.open(i);
+                pick(&c);
+            },
+            move |i| {
+                let page = close.upgrade().and_then(|c| c.tabs.borrow().get(i).map(|t| t.pane.root.clone()));
+                if let Some(page) = page { close_tab(page.upcast_ref()); }
+            },
+            move |(from, to)| {
+                let Some(c) = order.upgrade() else { return };
+                let open = c.tab();
+                let mut tabs = c.tabs.borrow_mut();
+                let t = tabs.remove(from);
+                tabs.insert(to, t);
+                if let Some(i) = open.and_then(|o| tabs.iter().position(|t| Rc::ptr_eq(t, &o))) { c.at.set(i); }
+            },
+        );
+        root.append(&strip);
+        root.append(&pages);
+        Column { root, strip, pages, at: Cell::new(0), tabs: RefCell::new(Vec::new()) }
+    })
 }
 
 /// Slides the split's divider from `from` to `to` (in px), then runs `done`.
@@ -637,7 +662,7 @@ fn remove_column(c: &Rc<Column>) {
     let keep = f.columns.borrow().first().cloned();
     if let Some(keep) = keep {
         f.split.set_end_child(None::<&gtk::Widget>);
-        f.split.set_start_child(Some(&keep.notebook));
+        f.split.set_start_child(Some(&keep.root));
     }
     f.current.set(0);
     mark_focus();
@@ -658,7 +683,7 @@ fn toggle_split() {
     }
     let loc = active().map(|p| p.location()).unwrap_or_else(|| gio::File::for_path(glib::home_dir()));
     let c = new_column();
-    f.split.set_end_child(Some(&c.notebook));
+    f.split.set_end_child(Some(&c.root));
     let w = f.split.width();
     if w > 0 {
         slide_split(&f.split, w, w / 2, true, || {});
@@ -672,15 +697,12 @@ fn toggle_split() {
 /// Ctrl+Tab and Ctrl+Shift+Tab walk the tabs of the side being worked in.
 fn cycle_tab(by: i32) {
     let Some(c) = column() else { return };
-    let n = c.notebook.n_pages() as i32;
+    let n = c.tabs.borrow().len() as i32;
     if n < 2 {
         return;
     }
-    let at = c.notebook.current_page().unwrap_or(0) as i32;
-    c.notebook.set_current_page(Some((at + by).rem_euclid(n) as u32));
-    if let Some(t) = c.tab() {
-        t.pane.focus();
-    }
+    c.open((c.at.get() as i32 + by).rem_euclid(n) as usize);
+    pick(&c);
 }
 
 fn toggle_info() {
@@ -1522,11 +1544,11 @@ window.look-layer {{ background: transparent; }}
 scrolledwindow.look-scroll {{ background: mix(@d_base, @d_card, 0.5); border-radius: 16px; }}
 textview.look-text, textview.look-text text {{ background: mix(@d_base, @d_card, 0.5); color: {main}; font-size: 13px; }}
 textview.look-text.markdown, textview.look-text.markdown text {{ font-size: 15px; }}
-notebook > header {{ background: transparent; border: none; box-shadow: none; padding: 0 8px; }}
-notebook > header > tabs > tab {{ background: transparent; border-radius: 12px; padding: 4px 10px; margin: 0 2px 6px 0; color: {meta}; border: none; box-shadow: none; outline: none; min-height: 24px; }}
-notebook > header > tabs > tab:checked {{ background: alpha({main}, 0.10); color: {main}; }}
-notebook > stack {{ background: transparent; }}
-notebook {{ background: transparent; }}
+tabstrip {{ margin-right: 8px; }}
+tabstrip > tab {{ padding: 5px 6px 5px 14px; border-radius: var(--r-ctl); color: {meta}; font-weight: 520; min-height: 22px; transition: color 160ms ease, background-color 160ms ease; }}
+tabstrip > tab:hover {{ background: alpha({main}, 0.06); }}
+tabstrip > tab.here, tabstrip > tab.here:hover {{ background: transparent; color: {main}; }}
+tabstrip > pill {{ background: alpha({main}, 0.15); border-radius: var(--r-ctl); }}
 button.tab-close {{ min-width: 20px; min-height: 20px; }}
 button.tab-close .sym {{ font-size: 14px; }}
 paned > separator {{ background: none; background-image: none; border: none; box-shadow: none; outline: none; min-width: 8px; margin-left: -8px; }}
@@ -1600,7 +1622,7 @@ fn build(app: &gtk::Application, start: &gio::File) -> Rc<Files> {
     let first = new_column();
     let split = gtk::Paned::new(gtk::Orientation::Horizontal);
     split.set_wide_handle(false);
-    split.set_start_child(Some(&first.notebook));
+    split.set_start_child(Some(&first.root));
     split.set_resize_start_child(true);
     split.set_shrink_start_child(false);
     split.set_resize_end_child(true);
