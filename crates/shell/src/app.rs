@@ -214,6 +214,8 @@ pub fn discord_place(title: &str) -> Option<(String, String)> {
     }
 }
 
+/// How tall the full-width bar is.
+pub const WIDE_BAR: f64 = 34.0;
 /// Space between the screen edge and the floating island.
 pub const ISLAND_LIFT: f64 = 4.0;
 /// How long a panel in "leave" mode waits after the pointer leaves before it closes.
@@ -566,7 +568,7 @@ impl App {
     }
 
     pub fn header(&self) -> f64 {
-        if self.wide() { self.prefs.borrow().wide_height.clamp(26.0, 64.0).round() } else { self.cfg.header() }
+        if self.wide() { WIDE_BAR } else { self.cfg.header() }
     }
 
     /// How far the floating island sits below the screen edge. Fixed: the gap settings only
@@ -702,7 +704,7 @@ impl App {
                 launcher.refresh_caret();
             }
         }
-        let restyle = before.style != next.style || before.under != next.under || before.menubar != next.menubar || before.menubar_hide != next.menubar_hide || before.bar_spaces != next.bar_spaces || before.notch_spaces != next.notch_spaces || (next.wide(&self.cfg) && before.wide_height != next.wide_height);
+        let restyle = before.style != next.style || before.under != next.under || before.menubar != next.menubar || before.menubar_hide != next.menubar_hide || before.bar_spaces != next.bar_spaces || before.notch_spaces != next.notch_spaces;
         if before.surface != next.surface || before.ui_accent != next.ui_accent || restyle || effects_changed {
             self.set_roles(self.roles.get());
         }

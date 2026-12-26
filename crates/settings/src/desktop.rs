@@ -1309,7 +1309,6 @@ fn menu_bar(body: &gtk::Box, t: &toml::Table) {
     controlled_row(&backdrop, "menubar_look", "What the bar lies on: a soft shadow on the wallpaper, frosted glass, or nothing");
     choice(&bar, "visibility_off", "Hide on an empty desktop", "With no windows on the screen, it slides away until the pointer touches the top edge. The full-width bar hides as a whole", "menubar_hide", &[("off", "Never"), ("bar", "Menu bar"), ("all", "Menu bar and notch")], &prefs::get_str(t, "menubar_hide", "off"));
     logo(&bar, t);
-    slider(&bar, "height", "Bar height", "Used by the full-width bar", "wide_height", (28.0, 56.0, 1.0), prefs::get_f64(&t, "wide_height", 34.0), 34.0, 0);
     toggle(&bar, "widgets", "System tray icons", "Shows the icons apps like Discord or Steam put in the system tray. Applies after digit restarts", "tray", prefs::get_bool(&t, "tray", true));
 }
 

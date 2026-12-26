@@ -91,7 +91,6 @@ pub struct Config {
     /// Where the workspace pill shows: "notch" (in the notch, in place of the clock), or beside the
     /// logo "switch" (while switching) or "always".
     pub menubar_spaces: String,
-    pub wide_height: f64,
     pub notch_call: String,
     pub call_apps: Vec<String>,
     /// Which media players the notch shows (see `kit::players`).
@@ -267,7 +266,6 @@ impl Default for Config {
             menubar_look: "shadow".into(),
             menubar_hide: "off".into(),
             menubar_spaces: "notch".into(),
-            wide_height: 34.0,
             notch_call: "voice".into(),
             call_apps: Vec::new(),
             media_filter: "off".into(),
@@ -379,7 +377,6 @@ pub struct Prefs {
     pub bar_spaces: bool,
     /// The workspace pill shows in the notch, in place of the clock, while switching.
     pub notch_spaces: bool,
-    pub wide_height: f64,
     pub call: String,
     pub call_apps: Vec<String>,
     pub media: kit::players::Filter,
@@ -523,7 +520,6 @@ impl From<&Config> for Prefs {
             menubar_hide: c.menubar_hide.clone(),
             bar_spaces: c.menubar_spaces == "always",
             notch_spaces: c.menubar_spaces == "notch",
-            wide_height: c.wide_height,
             call: c.notch_call.clone(),
             call_apps: c.call_apps.clone(),
             media: kit::players::Filter::new(&c.media_filter, &c.media_blocked, &c.media_allowed),
