@@ -1,4 +1,4 @@
-use super::{Control, Hit, State, Tile, fill, rounded, switch};
+use super::{Control, Hit, State, Tile, fill, rounded};
 use crate::draw::{self, Face};
 use crate::feel::{self, faint};
 use futures_util::{FutureExt, StreamExt};
@@ -12,6 +12,9 @@ use std::time::Duration;
 const TOP: f64 = 10.0;
 use crate::metrics::INSET;
 const ROW: f64 = 48.0;
+/// A mode or a device: a button of its own, and the air above and below it.
+const BUTTON: f64 = 54.0;
+const AIR: f64 = 3.0;
 const SUB: f64 = 28.0;
 const NOTE: f64 = 40.0;
 const INFO: f64 = 18.0;
@@ -66,12 +69,39 @@ enum Item {
 fn height(i: Item) -> f64 {
     match i {
         Item::BtNote | Item::WifiNote | Item::Searching | Item::Looking => NOTE,
-        Item::Mode(_) | Item::Device(_) | Item::Net(_) | Item::Current => ROW,
+        Item::Mode(_) | Item::Device(_) => BUTTON,
+        Item::Net(_) | Item::Current => ROW,
         Item::Info(_) => INFO,
         Item::Nearby => SUB,
         Item::Field => FIELD,
         Item::Foot => FOOT,
     }
+}
+
+/// `pal` for what's drawn on a button as it fills with the accent: `lit` 1 is all accent.
+fn over(pal: &Palette, lit: f64) -> Palette {
+    let to = |on: kit::palette::Rgb, off: kit::palette::Rgb| on.mix(off, lit);
+    Palette {
+        ink_main: to(pal.on_accent, pal.ink_main),
+        ink_sec: to(pal.on_accent, pal.ink_sec),
+        ink_meta: to(pal.on_accent.mix(pal.accent, 0.72), pal.ink_meta),
+        accent: to(pal.on_accent, pal.accent),
+        on_accent: to(pal.accent, pal.on_accent),
+        risk: to(pal.on_accent, pal.risk),
+        ..*pal
+    }
+}
+
+/// A row of the details that is a button, as the tiles are.
+struct Button<'a> {
+    icon: &'static str,
+    title: &'a str,
+    sub: &'a str,
+    /// The line under the title asks for care.
+    warn: bool,
+    on: bool,
+    /// The room its own buttons take at its end.
+    right: f64,
 }
 
 impl State {
@@ -181,19 +211,45 @@ impl State {
         hits.push((d, cx - 14.0, cy - 14.0, 28.0, 28.0));
     }
 
+    /// A button across the details that fills with the accent while it's on, like a tile. Gives
+    /// the colors for what stands on it.
     #[allow(clippy::too_many_arguments)]
-    fn pill(&self, s: &gtk::Snapshot, pal: &Palette, right: f64, cy: f64, label: &str, accent: bool, d: D, now: i64, hits: &mut Vec<(D, f64, f64, f64, f64)>) {
+    fn button(&self, s: &gtk::Snapshot, pal: &Palette, b: Button, d: D, x: f64, y: f64, w: f64, h: f64, now: i64, hits: &mut Vec<(D, f64, f64, f64, f64)>) -> Palette {
+        let (canvas, cfg, key) = (&self.canvas, &self.app.cfg, Hit::Detail(d));
+        let lit = self.feel.on(key, b.on, now);
+        let ink = over(pal, lit);
+        let (top, tall, ix, mid) = (y + AIR, h - 2.0 * AIR, x + 24.0, y + h / 2.0);
+        feel::scaled(s, self.feel.scale(key, feel::ROW, now), x + w / 2.0, mid, || {
+            let r = crate::metrics::nested(20.0 * self.app.round(), INSET).max(4.0).min(tall / 2.0);
+            feel::flood(s, &rounded(x, top, w, tall, r), pal.tile(0.09 + 0.05 * self.feel.glow(key, now)), pal.accent, lit, ix, mid);
+            feel::scaled(s, self.feel.icon(key, b.icon, now), ix, mid, || draw::icon(s, canvas, cfg, b.icon, 20.0, b.on, ink.ink_main, ix, mid));
+            let tw = w - 46.0 - b.right;
+            draw::text(s, canvas, cfg, b.title, 14.0, Face::Text(560), ink.ink_main, x + 46.0, mid - 8.0, tw, pango::Alignment::Left);
+            draw::text(s, canvas, cfg, b.sub, 12.5, Face::Text(420), if b.warn { ink.risk } else { ink.ink_meta }, x + 46.0, mid + 9.0, tw, pango::Alignment::Left);
+        });
+        hits.push((d, x, top, w, tall));
+        ink
+    }
+
+    /// A small button that ends at `right`, as far filled with the accent as it's `lit`.
+    #[allow(clippy::too_many_arguments)]
+    fn pill(&self, s: &gtk::Snapshot, pal: &Palette, right: f64, cy: f64, label: &str, lit: f64, d: D, now: i64, hits: &mut Vec<(D, f64, f64, f64, f64)>) {
         let (canvas, cfg) = (&self.canvas, &self.app.cfg);
         let w = draw::width(canvas, cfg, label, 12.5, Face::Text(560)).ceil() + 24.0;
         let x = right - w;
         let key = Hit::Detail(d);
         let glow = self.feel.glow(key, now);
-        let bg = if accent { pal.accent.mix(pal.on_accent, 1.0 - 0.12 * glow) } else { pal.ink_main.alpha(0.10 + 0.06 * glow) };
+        let bg = pal.accent.mix(pal.on_accent, 1.0 - 0.12 * glow).mix(pal.ink_main.alpha(0.10 + 0.06 * glow), lit);
         feel::scaled(s, self.feel.scale(key, feel::PILL, now), x + w / 2.0, cy, || {
             fill(s, &rounded(x, cy - 14.0, w, 28.0, 14.0), bg);
-            draw::text(s, canvas, cfg, label, 12.5, Face::Text(560), if accent { pal.on_accent } else { pal.ink_main }, x, cy, w, pango::Alignment::Center);
+            draw::text(s, canvas, cfg, label, 12.5, Face::Text(560), pal.on_accent.mix(pal.ink_main, lit), x, cy, w, pango::Alignment::Center);
         });
         hits.push((d, x, cy - 14.0, w, 28.0));
+    }
+
+    /// How long the mode that's on was asked to stay on for here.
+    fn timed(&self, modes: &kit::modes::Modes) -> Option<i64> {
+        self.span.filter(|(until, _)| modes.until == Some(*until)).map(|(_, seconds)| seconds)
     }
 
     fn note(&self, s: &gtk::Snapshot, pal: &Palette, text: &str, x: f64, y: f64, w: f64, h: f64) {
@@ -209,29 +265,15 @@ impl State {
                 let modes = &self.app.prefs.borrow().modes;
                 let Some(mode) = modes.profiles.get(i) else { return };
                 let active = modes.current() == Some(mode);
-                let hovered = matches!(self.hover, Some(Hit::Detail(D::Mode(j, _))) if j == i);
-                let lit = self.feel.glow(Hit::Detail(D::Mode(i, 0)), now);
-                if lit > 0.01 {
-                    fill(s, &rounded(x, y + 2.0, w, h - 4.0, 14.0), faint(pal.tile(0.07), lit));
-                }
-                hits.push((D::Mode(i, 0), x, y + 2.0, w, h - 4.0));
-                // A mode's own accent marks it; without one it takes the shell's.
-                let tint = mode.accent.as_deref().and_then(kit::style::custom_accent).map_or(pal.accent, |c| c.0);
-                fill(s, &rounded(x + 6.0, mid - 16.0, 32.0, 32.0, 16.0), if active { tint.alpha(0.22) } else { pal.raised });
-                draw::icon(s, canvas, cfg, mode.glyph(), 18.0, active, if active { tint } else { pal.ink_meta }, x + 22.0, mid);
                 let sub = crate::modes::state(modes, mode);
-                let right = if hovered { 140.0 } else { 52.0 };
-                let tw = w - 50.0 - right;
-                draw::text(s, canvas, cfg, &mode.name, 14.0, Face::Text(540), pal.ink_main, x + 48.0, y + 17.0, tw, pango::Alignment::Left);
-                draw::text(s, canvas, cfg, &sub, 12.5, Face::Text(420), pal.ink_meta, x + 48.0, y + 33.0, tw, pango::Alignment::Left);
-                let sx = x + w - kit::switch::WIDTH - 8.0;
-                let on = self.feel.on(Hit::Detail(D::Mode(i, 0)), active, now);
-                switch(s, pal, sx, mid, on);
-                if hovered {
-                    s.push_opacity(lit);
-                    self.pill(s, pal, sx - 8.0, mid, "2 h", false, D::Mode(i, 7200), now, hits);
-                    self.pill(s, pal, sx - 52.0, mid, "1 h", false, D::Mode(i, 3600), now, hits);
-                    s.pop();
+                let b = Button { icon: mode.glyph(), title: &mode.name, sub: &sub, warn: false, on: active, right: 118.0 };
+                let ink = self.button(s, pal, b, D::Mode(i, 0), x, y, w, h, now, hits);
+                // For how long; the one it was turned on with is filled.
+                let spans = [(7200, "2 h", 10.0), (3600, "1 h", 60.0)];
+                for (seconds, label, end) in spans {
+                    let chosen = active && self.timed(modes) == Some(seconds);
+                    let lit = self.feel.on(Hit::Detail(D::Mode(i, seconds)), chosen, now);
+                    self.pill(s, &ink, x + w - end, mid, label, lit, D::Mode(i, seconds), now, hits);
                 }
             }
             Item::BtNote => {
@@ -253,13 +295,6 @@ impl State {
                 let busy = self.busy.contains(&d.path);
                 let armed = self.armed.as_ref() == Some(&d.path);
                 let hovered = matches!(self.hover, Some(Hit::Detail(D::Device(j) | D::Trust(j) | D::Remove(j))) if j == i);
-                let lit = self.feel.glow(Hit::Detail(D::Device(i)), now);
-                if lit > 0.01 {
-                    fill(s, &rounded(x, y + 2.0, w, h - 4.0, 14.0), faint(pal.tile(0.07), lit));
-                }
-                hits.push((D::Device(i), x, y + 2.0, w, h - 4.0));
-                fill(s, &rounded(x + 6.0, mid - 16.0, 32.0, 32.0, 16.0), if d.connected { pal.accent.alpha(0.22) } else { pal.raised });
-                draw::icon(s, canvas, cfg, bluez::symbol(&d.icon), 18.0, d.connected, if d.connected { pal.accent } else { pal.ink_meta }, x + 22.0, mid);
                 let sub = if armed {
                     "Click again to remove".to_string()
                 } else if busy {
@@ -281,23 +316,19 @@ impl State {
                         None => d.address.clone(),
                     }
                 };
-                let right = if !paired { 64.0 } else if hovered || armed { 120.0 } else { 52.0 };
-                let tw = w - 50.0 - right;
-                draw::text(s, canvas, cfg, &d.name, 14.0, Face::Text(540), pal.ink_main, x + 48.0, y + 17.0, tw, pango::Alignment::Left);
-                draw::text(s, canvas, cfg, &sub, 12.5, Face::Text(420), if armed { pal.risk } else { pal.ink_meta }, x + 48.0, y + 33.0, tw, pango::Alignment::Left);
+                let right = if !paired { 70.0 } else if hovered || armed { 84.0 } else { 14.0 };
+                let b = Button { icon: bluez::symbol(&d.icon), title: &d.name, sub: &sub, warn: armed, on: paired && d.connected != busy, right };
+                let ink = self.button(s, pal, b, D::Device(i), x, y, w, h, now, hits);
                 if !paired {
                     if !busy {
-                        self.pill(s, pal, x + w - 6.0, mid, "Pair", true, D::Device(i), now, hits);
+                        self.pill(s, pal, x + w - 10.0, mid, "Pair", 1.0, D::Device(i), now, hits);
                     }
                     return;
                 }
-                let sx = x + w - kit::switch::WIDTH - 8.0;
-                let on = self.feel.on(Hit::Detail(D::Device(i)), d.connected != busy, now);
-                switch(s, pal, sx, mid, on);
                 if hovered || armed {
-                    s.push_opacity(if armed { 1.0 } else { lit });
-                    self.small(s, pal, sx - 22.0, mid, "delete", armed.then_some(pal.risk), D::Remove(i), now, hits);
-                    self.small(s, pal, sx - 56.0, mid, "verified_user", d.trusted.then_some(pal.accent), D::Trust(i), now, hits);
+                    s.push_opacity(if armed { 1.0 } else { self.feel.glow(Hit::Detail(D::Device(i)), now) });
+                    self.small(s, &ink, x + w - 24.0, mid, "delete", armed.then_some(ink.risk), D::Remove(i), now, hits);
+                    self.small(s, &ink, x + w - 58.0, mid, "verified_user", d.trusted.then_some(ink.accent), D::Trust(i), now, hits);
                     s.pop();
                 }
             }
@@ -316,7 +347,7 @@ impl State {
                 let tw = w - 50.0 - 110.0;
                 draw::text(s, canvas, cfg, &c.ssid, 14.0, Face::Text(600), pal.ink_main, x + 48.0, y + 17.0, tw, pango::Alignment::Left);
                 draw::text(s, canvas, cfg, &meta.join(" · "), 12.5, Face::Text(420), pal.ink_meta, x + 48.0, y + 33.0, tw, pango::Alignment::Left);
-                self.pill(s, pal, x + w - 6.0, mid, "Disconnect", false, D::Disconnect, now, hits);
+                self.pill(s, pal, x + w - 6.0, mid, "Disconnect", 0.0, D::Disconnect, now, hits);
             }
             Item::Info(n) => {
                 let Some(c) = &self.wifi.current else { return };
@@ -401,7 +432,7 @@ impl State {
                 let k = self.feel.scale(key, feel::SMALL, now) * self.feel.icon(key, eye, now);
                 feel::scaled(s, k, fx + fw - 18.0, mid, || draw::icon(s, canvas, cfg, eye, 17.0, false, pal.ink_main.mix(pal.ink_meta, self.feel.glow(key, now)), fx + fw - 18.0, mid));
                 hits.push((D::Reveal, fx + fw - 34.0, fy, 34.0, 34.0));
-                self.pill(s, pal, x + w - 6.0, mid, "Join", !p.text.is_empty(), D::Join, now, hits);
+                self.pill(s, pal, x + w - 6.0, mid, "Join", f64::from(u8::from(!p.text.is_empty())), D::Join, now, hits);
             }
             Item::Foot => {
                 fill(s, &rounded(x + 6.0, y + 3.0, w - 12.0, 1.0, 0.5), pal.hairline);
@@ -419,7 +450,7 @@ impl State {
                     }
                 } else if t == Tile::Modes {
                     if self.app.prefs.borrow().modes.current().is_some() {
-                        self.pill(s, pal, x + w - 6.0, fm, "Turn off", false, D::ModesOff, now, hits);
+                        self.pill(s, pal, x + w - 6.0, fm, "Turn off", 0.0, D::ModesOff, now, hits);
                     }
                 } else if self.wifi.enabled && self.wifi.device.is_some() {
                     gx += step;
@@ -546,14 +577,17 @@ impl Control {
             D::Mode(i, seconds) => {
                 let app = self.0.borrow().app.clone();
                 let Some(mode) = app.prefs.borrow().modes.profiles.get(i).cloned() else { return };
-                let result = kit::modes::edit(|m| {
-                    if seconds == 0 {
-                        m.toggle(Some(&mode.name))
-                    } else {
-                        m.select(Some(&mode.name), Some(kit::modes::now() + seconds))
-                    }
-                });
-                if let Err(e) = result { self.note(e); }
+                // The span it's on for, clicked again, leaves it on without an end.
+                let again = {
+                    let prefs = app.prefs.borrow();
+                    prefs.modes.current() == Some(&mode) && self.0.borrow().timed(&prefs.modes) == Some(seconds)
+                };
+                let until = (seconds != 0 && !again).then(|| kit::modes::now() + seconds);
+                let result = kit::modes::edit(|m| if seconds == 0 { m.toggle(Some(&mode.name)) } else { m.select(Some(&mode.name), until) });
+                match result {
+                    Ok(_) => self.0.borrow_mut().span = until.map(|t| (t, seconds)),
+                    Err(e) => self.note(e),
+                }
             }
             D::ModesOff => {
                 if let Err(e) = kit::modes::edit(|m| m.select(None, None)) { self.note(e); }
