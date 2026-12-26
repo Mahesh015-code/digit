@@ -774,7 +774,6 @@ fn shell_look(body: &gtk::Box, t: &toml::Table) {
     scheme_choice(&look, t);
     icon_theme_choice(&look, t);
     icon_style(&look, t);
-    choice(&look, "palette", "Glyph backgrounds", "The colored squares behind the symbols in Settings, Files and Store", "ui_tiles", &kit::style::TILES, &prefs::get_str(t, "ui_tiles", "colorful"));
     cursor(&look, t);
 }
 

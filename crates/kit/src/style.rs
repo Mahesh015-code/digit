@@ -273,25 +273,11 @@ fn reduction_css(effects: bool, motion: bool, buttons: bool) -> String {
     css
 }
 
-/// Icon tile colors: Colorful keeps each glyph's own hue, Accent paints them all in the accent,
-/// Plain leaves a faint tile with the glyph in the text color. Doubled class to win over the hues.
-pub const TILES: [(&str, &str); 3] = [("colorful", "Colorful"), ("accent", "Accent"), ("plain", "Plain")];
-
-fn tile_css(choice: &str, i: &Ink) -> String {
-    let (main, accent, on_accent) = (&i.main, &i.accent, &i.on_accent);
-    match choice {
-        "accent" => format!(".tile.tile {{ background: linear-gradient(mix({accent}, #ffffff, 0.14), {accent}); color: {on_accent}; }}"),
-        "plain" => format!(".tile.tile {{ background: alpha({main}, 0.08); color: {main}; box-shadow: none; }}"),
-        _ => String::new(),
-    }
-}
-
 pub fn css() -> String {
     let i = ink();
     let (main, meta, accent, on_accent, risk) = (&i.main, &i.meta, &i.accent, &i.on_accent, &i.risk);
     let font = crate::prefs::text(&crate::prefs::read(), "font", "Readex Pro").replace(['"', '\\', ';', '{', '}'], "");
     let glyphs = glyph_family();
-    let tiles = tile_css(&crate::prefs::text(&crate::prefs::read(), "ui_tiles", "colorful"), &i);
     let switch = crate::switch::css(main, accent, on_accent);
     let lk = look();
     let [base, card, raised, pop, field] = surfaces(&lk, accent);
@@ -415,20 +401,9 @@ entry.side-search {{ margin: 0 2px 10px 2px; }}
 .card .row scale {{ transition: filter 220ms cubic-bezier(0.2, 0, 0, 1), background-color 200ms ease, color 200ms ease; }}
 
 .sym {{ font-family: "{glyphs}"; font-size: 20px; font-weight: 400; }}
-.tile {{ color: #ffffff; border-radius: {r_tile}; min-width: 28px; min-height: 28px; font-size: 18px; box-shadow: inset 0 1px alpha(#ffffff, 0.18); }}
+.tile {{ background: linear-gradient(mix({accent}, #ffffff, 0.14), {accent}); color: {on_accent}; border-radius: {r_tile}; min-width: 28px; min-height: 28px; font-size: 18px; box-shadow: inset 0 1px alpha(#ffffff, 0.18); }}
 .tile.big {{ border-radius: {r_ctl}; min-width: 42px; min-height: 42px; font-size: 26px; }}
 .tile.small {{ border-radius: {r_tile_small}; min-width: 24px; min-height: 24px; font-size: 16px; }}
-.tile.blue {{ background: linear-gradient(#4aa3ff, #0a72f5); }}
-.tile.green {{ background: linear-gradient(#4fdc78, #1fb04f); }}
-.tile.purple {{ background: linear-gradient(#cf7bf5, #a23fe0); }}
-.tile.pink {{ background: linear-gradient(#ff6a88, #f0284f); }}
-.tile.indigo {{ background: linear-gradient(#7d7bf0, #4644d6); }}
-.tile.teal {{ background: linear-gradient(#5ed3eb, #22a6c4); }}
-.tile.orange {{ background: linear-gradient(#ffb340, #f58700); }}
-.tile.yellow {{ background: linear-gradient(#ffe14d, #f5bd00); color: #1c1c1e; }}
-.tile.red {{ background: linear-gradient(#ff6b61, #e8352b); }}
-.tile.gray {{ background: linear-gradient(#a1a1a8, #6e6e75); }}
-{tiles}
 .page {{ padding: 22px 40px 48px 32px; }}
 .title {{ font-size: 28px; font-weight: 650; }}
 .lead {{ color: {meta}; font-size: 14px; margin-bottom: 8px; }}
@@ -541,13 +516,6 @@ mod glyph_tests {
         }
     }
 
-    #[test]
-    fn glyph_backgrounds_keep_hues_or_override_them_all() {
-        let i = Ink { main: "#ffffff".into(), meta: "#999999".into(), accent: "#4fb3ff".into(), on_accent: "#000000".into(), risk: "#ff0000".into() };
-        assert_eq!(tile_css("colorful", &i), "");
-        assert!(tile_css("accent", &i).contains(".tile.tile") && tile_css("accent", &i).contains("#4fb3ff"));
-        assert!(tile_css("plain", &i).contains("box-shadow: none"));
-    }
     #[test]
     fn effects_and_motion_css_are_independent() {
         assert_eq!(reduction_css(false, false, false), "");

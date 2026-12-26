@@ -206,7 +206,7 @@ fn job_tile(i: usize, job: &crate::Job) -> gtk::Widget {
     b.add_css_class("jobtile");
     let inner = gtk::Box::new(gtk::Orientation::Vertical, 12);
     let t = gtk::Label::new(Some(&job.glyph));
-    for c in ["sym", "tile", job.hue.as_str()] {
+    for c in ["sym", "tile"] {
         t.add_css_class(c);
     }
     t.set_halign(gtk::Align::Start);
@@ -475,7 +475,7 @@ fn chip(i: usize, job: &crate::Job) -> gtk::Widget {
     b.add_css_class("chip");
     let inner = gtk::Box::new(gtk::Orientation::Horizontal, 10);
     let t = gtk::Label::new(Some(&job.glyph));
-    for c in ["sym", "tile", "small", job.hue.as_str()] {
+    for c in ["sym", "tile", "small"] {
         t.add_css_class(c);
     }
     inner.append(&t);

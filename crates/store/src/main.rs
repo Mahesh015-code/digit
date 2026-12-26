@@ -30,7 +30,6 @@ pub struct Feature {
 pub struct Job {
     pub name: String,
     pub glyph: String,
-    pub hue: String,
     pub apps: Vec<String>,
     pub advice: String,
     pub words: Vec<String>,

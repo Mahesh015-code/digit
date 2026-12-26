@@ -2,27 +2,10 @@ use gtk::{pango, prelude::*};
 
 pub use crate::switch::{Switch, bind_action, bind_switch};
 
-pub fn hue(name: &str) -> &'static str {
-    match name {
-        "computer" | "language" | "lan" | "dns" | "vpn_key" | "signal_wifi_bad" | "wifi" | "wifi_off" | "wifi_find" | "wifi_lock" | "signal_wifi_0_bar" | "network_wifi_1_bar" | "network_wifi_2_bar" | "network_wifi_3_bar" | "signal_wifi_4_bar" | "bluetooth" | "bluetooth_disabled" | "bluetooth_searching" | "view_column" | "package_2" | "dock_to_bottom" | "side_navigation" | "select_window" | "description" => "blue",
-        "system_update_alt" | "check_circle" | "memory" | "good" => "green",
-        "apps" | "dashboard" | "swap_vert" => "purple",
-        "palette" | "style" | "interests" => "pink",
-        "developer_board" | "dark_mode" => "indigo",
-        "memory_alt" | "photo_size_select_small" | "zoom_in" => "teal",
-        "deployed_code" | "touch_app" | "light_mode" => "orange",
-        "bolt" => "yellow",
-        "error" | "notifications" => "red",
-        "hard_drive" | "terminal" | "info" | "north_west" => "gray",
-        _ => ["blue", "green", "purple", "pink", "indigo", "teal", "orange"][name.bytes().map(|b| b as usize).sum::<usize>() % 7],
-    }
-}
-
 pub fn tile(name: &str) -> gtk::Label {
     let l = gtk::Label::new(Some(name));
     l.add_css_class("sym");
     l.add_css_class("tile");
-    l.add_css_class(hue(name));
     l.set_valign(gtk::Align::Center);
     l
 }
