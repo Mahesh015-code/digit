@@ -17,7 +17,7 @@ pub const MOVE_MS: i64 = 260;
 /// A press that moves further than this drags the tab.
 const SLOP: f64 = 6.0;
 /// How long files are held over a tab before it opens.
-const HOLD: Duration = Duration::from_millis(500);
+pub const HOLD: Duration = Duration::from_millis(500);
 
 /// Where each tab is and how wide, with `shares` of a place each, from 0 to 1.
 fn places(shares: &[f64], room: f64) -> Vec<(f64, f64)> {

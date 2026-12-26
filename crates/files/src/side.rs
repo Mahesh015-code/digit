@@ -1,5 +1,6 @@
 mod devices;
 mod phones;
+mod place;
 mod ring;
 
 use gtk::{gdk, gio, glib, pango, prelude::*};
@@ -317,7 +318,7 @@ impl Side {
             free.set_xalign(0.0);
             free.set_ellipsize(pango::EllipsizeMode::End);
             free.set_visible(false);
-            b.append(&ring::new(icon, place.filter(|f| f.is_native()).as_ref().map(|f| (f, &free))));
+            b.append(&ring::new(icon, place.as_ref().filter(|f| f.is_native()).map(|f| (f, &free))));
             let col = gtk::Box::new(gtk::Orientation::Vertical, 1);
             col.set_hexpand(true);
             col.set_valign(gtk::Align::Center);
@@ -356,28 +357,29 @@ impl Side {
             });
             b.append(&e);
         }
-        let row = gtk::ListBoxRow::new();
+        let row = place::Place::new();
         row.set_child(Some(&b));
         if device {
             row.add_css_class("device");
         }
-        if let Target::File(f) = target {
+        // Files go to any folder here, drives' own among them. Recent holds none itself.
+        if let Some(dest) = place.filter(|f| f.uri_scheme().is_none_or(|s| s != "recent")) {
+            let trash = dest.uri_scheme().is_some_and(|s| s == "trash");
             let drop = gtk::DropTarget::new(gdk::FileList::static_type(), gdk::DragAction::COPY | gdk::DragAction::MOVE);
-            let dest = f.clone();
+            let to = dest.clone();
             drop.connect_drop(move |t, v, _, _| {
                 let Ok(list) = v.get::<gdk::FileList>() else { return false };
-                if dest.uri_scheme().is_some_and(|s| s == "trash") {
-                    crate::ops::trash(list.files());
-                } else {
-                    crate::ops::dropped(list.files(), &dest, t.current_event_state().contains(gdk::ModifierType::CONTROL_MASK));
-                }
+                crate::ops::dropped(list.files(), &to, t.current_event_state().contains(gdk::ModifierType::CONTROL_MASK));
                 true
             });
             row.add_controller(drop);
-            let dest = f.clone();
-            row.add_controller(crate::ark::target(move || Some(dest.clone()).filter(|d| d.uri_scheme().is_none_or(|s| s != "trash"))));
+            if !trash {
+                let to = dest.clone();
+                row.add_controller(crate::ark::target(move || Some(to.clone())));
+                row.opens(dest);
+            }
         }
-        row
+        row.upcast()
     }
 
     fn activate(&self, i: usize) {

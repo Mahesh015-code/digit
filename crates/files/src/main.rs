@@ -1503,7 +1503,7 @@ columnview.list > listview > row > cell {{ padding: 5px 10px; }}
 .cell:drop(active) .thumbbox {{ background: alpha({accent}, 0.20); box-shadow: inset 0 0 0 1.5px alpha({accent}, 0.70); }}
 .cell:drop(active) label.fname {{ background: alpha({accent}, 0.80); color: {on_accent}; }}
 .namecell:drop(active) {{ background: alpha({accent}, 0.18); border-radius: 8px; box-shadow: inset 0 0 0 1.5px alpha({accent}, 0.55); }}
-list.places row:drop(active) {{ background: alpha({accent}, 0.18); color: {main}; }}
+list.places row:drop(active) {{ color: {main}; }}
 button.crumb:drop(active) {{ background: alpha({accent}, 0.20); color: {main}; }}
 .pane:drop(active), scrolledwindow:drop(active) {{ box-shadow: inset 0 0 0 1.5px alpha({accent}, 0.40); }}
 rubberband {{ background: alpha({accent}, 0.18); border: 1px solid alpha({accent}, 0.6); border-radius: 6px; }}
