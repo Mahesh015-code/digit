@@ -1244,8 +1244,8 @@ fn shortcuts() {
     w.present();
 }
 
-fn header(window: &gtk::ApplicationWindow) -> (gtk::Widget, gtk::Box, gtk::Stack, gtk::Entry, gtk::SearchEntry, [gtk::Button; 4]) {
-    let bar = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+fn header(window: &gtk::ApplicationWindow) -> (gtk::Widget, gtk::Box, gtk::Stack, gtk::Entry, gtk::SearchEntry, [gtk::Button; 6]) {
+    let bar = gtk::Box::new(gtk::Orientation::Horizontal, 4);
     bar.add_css_class("topbar");
     let side = kit::app::control("side_navigation", "");
     side.set_action_name(Some("win.sidebar"));
@@ -1397,7 +1397,7 @@ fn header(window: &gtk::ApplicationWindow) -> (gtk::Widget, gtk::Box, gtk::Stack
     more.connect_clicked(|b| popup::show_under(b, app_menu()));
     bar.append(&more);
     bar.append(&kit::app::controls(window, APP_ID));
-    (bar.upcast(), crumbs, stack, entry, search, [back, forward, up, view])
+    (bar.upcast(), crumbs, stack, entry, search, [back, forward, up, view, split, infob])
 }
 
 fn window_of(w: &impl IsA<gtk::Widget>) -> Option<gtk::Window> {
@@ -1409,8 +1409,14 @@ fn css() -> String {
     let (main, meta, accent, on_accent, risk) = (&i.main, &i.meta, &i.accent, &i.on_accent, &i.risk);
     let own = format!(
         r#"
-.topbar {{ padding: 8px 10px 8px 10px; }}
-button.crumb {{ background: transparent; border: none; box-shadow: none; color: {meta}; padding: 4px 8px; border-radius: 10px; min-height: 22px; font-weight: 520; }}
+/* The bar along the top is quiet: only the search has a tile, and what's open is lit. */
+.topbar {{ padding: 10px 8px 8px 12px; }}
+.topbar button.ctl {{ min-width: 34px; min-height: 34px; }}
+.topbar button.ctl.on, .topbar button.ctl.on:hover {{ background: {accent}; color: {on_accent}; }}
+.topbar button.ctl.on .sym {{ font-variation-settings: "FILL" 1; }}
+.topbar button.ctl:disabled {{ filter: none; color: alpha({main}, 0.30); }}
+.topbar entry.search {{ background: @d_card; border-radius: var(--r-ctl); min-height: 22px; }}
+button.crumb {{ background: transparent; border: none; box-shadow: none; color: {meta}; padding: 3px 8px; border-radius: max(3px, calc(var(--r-ctl) - 3px)); min-height: 22px; font-weight: 520; }}
 button.crumb, button.pm-row, button.flat-row {{ transition: background 160ms ease, color 160ms ease, transform 260ms cubic-bezier(0.05, 0.7, 0.1, 1); }}
 button.crumb:active {{ transform: scale(0.95); }}
 button.flat-row:active {{ transform: scale(0.98); }}
@@ -1418,17 +1424,17 @@ button.crumb:hover {{ background: alpha({main}, 0.08); color: {main}; }}
 button.crumb.here {{ color: {main}; }}
 .crumb-sep {{ font-size: 16px; color: alpha({meta}, 0.6); }}
 .crumbs {{ padding: 0 4px; }}
-menubutton.ctl-menu > button {{ background: transparent; border: none; box-shadow: none; border-radius: 999px; min-width: 32px; min-height: 32px; padding: 0; color: {meta}; }}
-menubutton.ctl-menu > button:hover {{ background: alpha({main}, 0.10); color: {main}; }}
-.side {{ background: @d_base; padding: 6px 8px; }}
+.side {{ background: @d_base; padding: 0 4px 6px 12px; }}
 list.places {{ background: transparent; }}
-list.places row {{ border-radius: 12px; padding: 7px 10px; margin: 1px 8px; color: {meta}; background: transparent; }}
+list.places row {{ border-radius: var(--r-ctl); padding: 7px 14px; margin: 2px 0; font-weight: 520; color: {meta}; background: transparent; }}
 list.places row:hover {{ background: alpha({main}, 0.06); }}
-list.places row.head, list.places row.head:hover {{ background: transparent; }}
+list.places row.head, list.places row.head:hover {{ background: transparent; padding: 14px 14px 5px 14px; margin: 0; }}
+list.places row.head:first-child {{ padding-top: 4px; }}
 .topbar .controls {{ margin: 0; }}
-list.places row:selected {{ background: alpha({main}, 0.12); color: {main}; }}
-.side-head {{ font-size: 12px; font-weight: 600; color: alpha({meta}, 0.75); margin: 12px 4px 2px 4px; }}
-.place-icon {{ font-size: 18px; color: {accent}; }}
+list.places row:selected {{ background: alpha({main}, 0.15); color: {main}; }}
+list.places row:selected .place-icon {{ font-variation-settings: "FILL" 1; }}
+.side-head {{ font-size: 14px; font-weight: 600; color: {main}; }}
+.place-icon {{ font-size: 19px; }}
 .usage levelbar trough {{ min-height: 3px; border-radius: 2px; background: alpha({main}, 0.12); border: none; box-shadow: none; padding: 0; }}
 .usage levelbar block {{ min-height: 3px; border-radius: 2px; border: none; }}
 .usage levelbar block.filled {{ background: alpha({main}, 0.55); }}
@@ -1436,7 +1442,7 @@ list.places row:selected {{ background: alpha({main}, 0.12); color: {main}; }}
 .usage levelbar block.empty {{ background: transparent; }}
 .usage-free {{ font-size: 11px; color: {meta}; }}
 list.places row button.ctl {{ min-width: 24px; min-height: 24px; }}
-.pane {{ background: mix(@d_base, @d_card, 0.35); border-radius: 16px; margin: 0 8px 8px 0; }}
+.pane {{ background: mix(@d_base, @d_card, 0.35); border-radius: var(--r-card); margin: 0 8px 8px 0; }}
 gridview.grid, columnview.list, columnview.list listview {{ background: transparent; color: {main}; }}
 gridview.grid {{ padding: 12px; }}
 gridview.grid > child {{ border-radius: 0; padding: 8px 4px; margin: 2px; background: transparent; outline: none; box-shadow: none; }}
@@ -1454,8 +1460,8 @@ label.fname {{ font-size: 13px; padding: 1px 7px; border-radius: 7px; }}
 gridview.grid > child:selected label.fname {{ background: {accent}; color: {on_accent}; }}
 columnview.list > header > button {{ background: transparent; border: none; box-shadow: none; color: {meta}; font-size: 12px; font-weight: 600; padding: 6px 10px; }}
 columnview.list > listview > row {{ border-radius: 10px; margin: 1px 6px; }}
-popover.pm > contents {{ padding: 5px; border-radius: 14px; background: @d_pop; box-shadow: 0 10px 30px rgba(0,0,0,0.35), 0 0 0 1px alpha({main}, 0.07); }}
-button.pm-row {{ min-height: 30px; padding: 0 10px 0 8px; border-radius: 8px; border: none; box-shadow: none; background: transparent; color: {main}; }}
+popover.pm > contents {{ padding: 6px; border-radius: var(--r-pop); background: @d_pop; box-shadow: 0 10px 30px rgba(0,0,0,0.35), 0 0 0 1px alpha({main}, 0.07); }}
+button.pm-row {{ min-height: 30px; padding: 0 10px 0 8px; border-radius: max(4px, calc(var(--r-pop) - 6px)); border: none; box-shadow: none; background: transparent; color: {main}; }}
 button.pm-row {{ outline: none; }}
 button.pm-row:hover, button.pm-row:focus-visible {{ background: alpha({main}, 0.08); outline: none; box-shadow: none; }}
 button.pm-row:active {{ background: alpha({accent}, 0.25); }}
@@ -1487,19 +1493,29 @@ button.zoom-step {{ min-width: 24px; min-height: 24px; padding: 0; border: none;
 button.zoom-step:hover {{ background: alpha({main}, 0.08); color: {main}; }}
 button.zoom-step .sym {{ font-size: 16px; }}
 .status-bar scale {{ margin: 0 4px; }}
+.status-bar scale trough {{ min-height: 6px; border-radius: 3px; background: alpha({main}, 0.15); }}
+.status-bar scale highlight {{ min-height: 6px; border-radius: 3px; }}
+.status-bar scale slider {{ background: {accent}; min-width: 14px; min-height: 14px; margin: -4px; }}
 .empty-icon {{ font-size: 64px; color: alpha({meta}, 0.5); }}
-.info {{ background: mix(@d_base, @d_card, 0.35); border-radius: 16px; margin: 0 8px 8px 0; }}
-.info-body {{ padding: 20px 18px; }}
+/* What's selected, in tiles as Settings' rows are. */
+.info {{ margin: 0 8px 8px 0; }}
+.info-tile {{ background: @d_card; border-radius: var(--r-pop); padding: 10px 16px; }}
+.info-tile.head {{ padding: 16px; }}
+.fact {{ padding: 5px 0; }}
+.fact .value {{ font-size: 13px; font-weight: 520; }}
 .info-art {{ margin: 6px 0; }}
 .name.big {{ font-size: 17px; font-weight: 600; }}
 .job {{ padding: 6px 4px; }}
-.jobs {{ background: @d_card; border-radius: 16px; padding: 8px 14px; margin: 0 8px 8px 8px; }}
+.jobs {{ background: @d_card; border-radius: var(--r-pop); padding: 8px 8px 8px 16px; margin: 0 8px 8px 0; }}
+.jobs progressbar trough, .jobs progressbar progress, .info progressbar trough, .info progressbar progress {{ min-height: 6px; border-radius: 3px; }}
 .toast {{ background: @d_raised; color: {main}; border-radius: 999px; padding: 9px 18px; margin-bottom: 26px; box-shadow: 0 8px 24px rgba(0,0,0,0.5); }}
-.trash-bar {{ padding: 0 8px 8px 8px; }}
+.trash-bar {{ background: @d_card; border-radius: var(--r-pop); padding: 10px 12px 10px 16px; margin: 0 8px 8px 0; }}
 .look-backdrop {{ background: rgba(0,0,0,0.62); }}
 window.look-layer {{ background: transparent; }}
 .look {{ background: @d_card; border-radius: 22px; padding: 8px; box-shadow: 0 24px 60px rgba(0,0,0,0.6); }}
 .look-head {{ margin: 4px 4px 0 10px; }}
+.look-head button.ctl {{ background: alpha({main}, 0.08); color: {main}; }}
+.look-head button.ctl:hover {{ background: alpha({main}, 0.15); }}
 .look-head button.ctl:checked {{ background: {accent}; color: {on_accent}; }}
 .stage {{ border-radius: 14px; }}
 .stage > picture {{ border-radius: 14px; }}
@@ -1513,7 +1529,7 @@ notebook > stack {{ background: transparent; }}
 notebook {{ background: transparent; }}
 button.tab-close {{ min-width: 20px; min-height: 20px; }}
 button.tab-close .sym {{ font-size: 14px; }}
-paned > separator {{ background: none; background-image: none; border: none; box-shadow: none; outline: none; min-width: 8px; }}
+paned > separator {{ background: none; background-image: none; border: none; box-shadow: none; outline: none; min-width: 8px; margin-left: -8px; }}
 list.picker {{ background: transparent; }}
 list.picker row {{ border-radius: 12px; }}
 button.flat-row {{ background: transparent; border: none; box-shadow: none; padding: 0; border-radius: 14px; }}
@@ -1558,7 +1574,7 @@ fn build(app: &gtk::Application, start: &gio::File) -> Rc<Files> {
     window.add_css_class("digit-settings");
     window.add_css_class("digit-files");
     actions(&window);
-    let (head, crumbs, path_stack, path_entry, search, [back, forward, up, view_btn]) = header(&window);
+    let (head, crumbs, path_stack, path_entry, search, [back, forward, up, view_btn, split_btn, info_btn]) = header(&window);
     // In a narrow window the search field folds into this button.
     let search_btn = kit::app::control("search", "");
     search_btn.set_tooltip_text(Some("Search (Ctrl+F)"));
@@ -1595,6 +1611,11 @@ fn build(app: &gtk::Application, start: &gio::File) -> Rc<Files> {
     info_rev.set_transition_duration(160);
     info_rev.set_child(Some(&info.root));
     info_rev.set_reveal_child(kit::prefs::flag(&kit::prefs::read(), "files_info", false));
+    // Their buttons light up while they're open, as Control Center's do.
+    let light = |b: &gtk::Button, on: bool| if on { b.add_css_class("on") } else { b.remove_css_class("on") };
+    light(&info_btn, info_rev.reveals_child());
+    info_rev.connect_reveal_child_notify(move |r| light(&info_btn, r.reveals_child()));
+    split.connect_end_child_notify(move |s| light(&split_btn, s.end_child().is_some()));
     let trash_bar_box = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     trash_bar_box.add_css_class("trash-bar");
     let trash_note = kit::ui::text("Items in the trash can be restored to where they were.", "sub");
@@ -1613,6 +1634,7 @@ fn build(app: &gtk::Application, start: &gio::File) -> Rc<Files> {
     trash_bar.set_child(Some(&trash_bar_box));
     trash_bar.set_visible(false);
     let center = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    center.set_margin_start(8);
     center.append(&trash_bar);
     center.append(&split);
     let jobs = gtk::Box::new(gtk::Orientation::Vertical, 4);
