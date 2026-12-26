@@ -8,29 +8,51 @@
 
 </div>
 
+![Digit desktop with the notch, Control Center and Fastfetch open](docs/assets/desktop.png)
+
 ## Highlights
 
-- **[Handpicked presets in Settings](https://digit.rocks/#yours).** Choose gaps,
-  corners and shadows from visual previews without juggling sliders or pixel values.
-  A single choice like **Tight** sets the spacing both between windows and at the
-  edges of your screen.
-- **[Configure your compositor in Settings](https://digit.rocks/#compositor).** Arrange
-  monitors, change keybindings and set window rules. Digit saves these changes to
-  its own Hyprland or niri config under `~/.config/digit/`. **Your compositor config
-  stays untouched.** You can switch back to your usual session at login.
-- **[Sync RGB lighting with your accent](https://digit.rocks/#colors).** Choose a color
-  or let Digit pick one from your wallpaper. With [OpenRGB](docs/install.md#optional-rgb-lighting),
-  supported devices can follow every accent change. GTK and Qt apps can use the same palette.
-- **[Automate your desktop with Modes](https://digit.rocks/#modes).** Set Work mode
-  to change your wallpaper, silence notifications and pin your work apps to the dock
-  when you join the office Wi-Fi. Switch modes manually, on a schedule or while an
-  app is open. Your usual settings return when the mode ends.
-- **[Lyrics on your wallpaper](https://digit.rocks/#lyrics).** Watch the words move
-  in time with your music. Digit reads local lyric files and can look up missing
-  lyrics on [lrc.red](https://lrc.red).
-- **[Send files from the notch](https://digit.rocks/#tray).** Drop files on the notch
-  to send them to a nearby phone or computer via LocalSend or KDE Connect.
-  You can also leave them in the tray, switch windows and drag them into another app.
+### [Automate your desktop with Modes](https://digit.rocks/#modes)
+
+Set up Gaming mode to change your wallpaper, silence notifications
+and switch to performance mode. Turn it off to bring your usual settings back.
+Modes can also start on a schedule, on a Wi-Fi network or while an app is open.
+
+![Gaming mode changes the wallpaper, accent and power profile, then restores them](docs/assets/modes.webp)
+
+### [Send files from the notch](https://digit.rocks/#tray)
+
+Drag a file to the notch and drop it on a nearby phone or computer to send it
+via LocalSend or KDE Connect. You can also leave files in the tray, switch
+windows and drag them into another app.
+
+![A file is dragged onto a phone in the notch and the transfer completes](docs/assets/notch.webp)
+
+### [Sync RGB lighting with your accent](https://digit.rocks/#colors)
+
+Choose an accent or let Digit pick one from your wallpaper. With
+[OpenRGB](docs/install.md#optional-rgb-lighting), supported devices can follow
+each change. GTK and Qt apps can use the same palette.
+
+### [Lyrics on your wallpaper](https://digit.rocks/#lyrics)
+
+Watch the words move in time with your music. Digit reads local lyric files
+and can look up missing lyrics on [lrc.red](https://lrc.red).
+
+![Animated lyrics over a green mountain landscape](docs/assets/lyrics.webp)
+
+### [Customize your desktop and compositor in Settings](https://digit.rocks/#yours)
+
+Pick a surface, icon style or corner shape from a few handpicked presets in
+**Appearance**. In **Windows**, preview layouts and animations, or set the gaps
+between windows and around the screen with a single click.
+
+![Scrolling through visual presets in Appearance, then layouts, gaps and effects in Windows](docs/assets/settings.webp)
+
+You can also arrange monitors, remap shortcuts and set window rules.
+**Your compositor config stays untouched.** Digit saves changes to
+[its own Hyprland or niri config](https://digit.rocks/#compositor) under
+`~/.config/digit/`. You can switch back to your usual session at login.
 
 Digit also includes a menu bar, Spotlight search, Control Center, a lock screen,
 Files, Store, screenshots and a screen recorder with instant replay.
