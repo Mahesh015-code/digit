@@ -67,12 +67,12 @@ fn label(w: &gtk::Widget) -> Option<String> {
     w.downcast_ref::<gtk::Label>().map(|l| l.text().to_string())
 }
 
-/// Reads a `ui::row`: its tile's icon, then its name and subtitle.
+/// Reads a `ui::row`: its icon, then its name and subtitle.
 fn read_row(row: &gtk::Widget) -> (String, String, String) {
     let (mut icon, mut title, mut sub) = (String::new(), String::new(), String::new());
     let mut child = row.first_child();
     while let Some(c) = child {
-        if c.has_css_class("tile") {
+        if c.has_css_class("glyph") {
             icon = label(&c).unwrap_or_default();
         } else if c.is::<gtk::Box>() && title.is_empty() {
             let mut l = c.first_child();
@@ -203,7 +203,7 @@ fn results(query: &str) -> (gtk::Widget, Option<Hit>) {
         body.append(&none);
         return (scroll.upcast(), None);
     }
-    let card = ui::card();
+    let card = ui::list();
     let list = gtk::ListBox::new();
     list.add_css_class("results");
     list.set_selection_mode(gtk::SelectionMode::None);

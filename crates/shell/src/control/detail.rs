@@ -1,4 +1,4 @@
-use super::{Control, Hit, State, Tile, fill, rounded};
+use super::{Control, Hit, State, Tile, fill, rounded, switch};
 use crate::draw::{self, Face};
 use crate::feel::{self, faint};
 use futures_util::{FutureExt, StreamExt};
@@ -224,14 +224,9 @@ impl State {
                 let tw = w - 50.0 - right;
                 draw::text(s, canvas, cfg, &mode.name, 14.0, Face::Text(540), pal.ink_main, x + 48.0, y + 17.0, tw, pango::Alignment::Left);
                 draw::text(s, canvas, cfg, &sub, 12.5, Face::Text(420), pal.ink_meta, x + 48.0, y + 33.0, tw, pango::Alignment::Left);
-                let (sw_w, sw_h) = (40.0, 24.0);
-                let sx = x + w - sw_w - 8.0;
-                let sy = mid - sw_h / 2.0;
+                let sx = x + w - kit::switch::WIDTH - 8.0;
                 let on = self.feel.on(Hit::Detail(D::Mode(i, 0)), active, now);
-                fill(s, &rounded(sx, sy, sw_w, sw_h, sw_h / 2.0), pal.accent.mix(pal.ink_main.alpha(0.18), on));
-                let knob = sw_h - 6.0;
-                let kx = sx + 3.0 + (sw_w - knob - 6.0) * on;
-                fill(s, &rounded(kx, sy + 3.0, knob, knob, knob / 2.0), pal.on_accent.mix(pal.ink_main, on));
+                switch(s, pal, sx, mid, on);
                 if hovered {
                     s.push_opacity(lit);
                     self.pill(s, pal, sx - 8.0, mid, "2 h", false, D::Mode(i, 7200), now, hits);
@@ -296,14 +291,9 @@ impl State {
                     }
                     return;
                 }
-                let (sw_w, sw_h) = (40.0, 24.0);
-                let sx = x + w - sw_w - 8.0;
-                let sy = mid - sw_h / 2.0;
+                let sx = x + w - kit::switch::WIDTH - 8.0;
                 let on = self.feel.on(Hit::Detail(D::Device(i)), d.connected != busy, now);
-                fill(s, &rounded(sx, sy, sw_w, sw_h, sw_h / 2.0), pal.accent.mix(pal.ink_main.alpha(0.18), on));
-                let knob = sw_h - 6.0;
-                let kx = sx + 3.0 + (sw_w - knob - 6.0) * on;
-                fill(s, &rounded(kx, sy + 3.0, knob, knob, knob / 2.0), pal.on_accent.mix(pal.ink_main, on));
+                switch(s, pal, sx, mid, on);
                 if hovered || armed {
                     s.push_opacity(if armed { 1.0 } else { lit });
                     self.small(s, pal, sx - 22.0, mid, "delete", armed.then_some(pal.risk), D::Remove(i), now, hits);

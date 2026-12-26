@@ -137,8 +137,8 @@ fn aur_section() -> gtk::Box {
         None => "Install yay or paru and make sure it is on PATH".into(),
     };
     let (row, end) = ui::row(Some("terminal"), "Enable AUR", &detail);
-    let switch = gtk::Switch::new();
-    switch.set_active(helper.is_some() && aur::requested());
+    let switch = ui::Switch::new();
+    let on = helper.is_some() && aur::requested();
     switch.set_sensitive(helper.is_some());
     switch.set_valign(gtk::Align::Center);
     end.append(&switch);
@@ -148,13 +148,10 @@ fn aur_section() -> gtk::Box {
     let update = ui::button("Update AUR packages", "");
     update.connect_clicked(|_| terminal_action(aur::update));
     end.append(&update);
-    row.set_visible(switch.is_active());
+    row.set_visible(on);
     card.append(&row);
 
-    switch.connect_state_set(move |switch, on| {
-        if switch.state() == on {
-            return glib::Propagation::Proceed;
-        }
+    ui::bind_switch(&switch, on, move |on| {
         let result = if on && aur::helper().is_none() {
             Err("Install yay or paru and make sure it is on PATH".into())
         } else {
@@ -163,14 +160,13 @@ fn aur_section() -> gtk::Box {
         match result {
             Ok(()) => row.set_visible(on),
             Err(error) => {
-                switch.set_active(switch.state());
                 if let Some(s) = store() {
                     s.note(&error, true);
                 }
-                return glib::Propagation::Stop;
+                return false;
             }
         }
-        glib::Propagation::Proceed
+        true
     });
     wrap
 }
@@ -246,12 +242,11 @@ fn fill_remotes(s: &Rc<Store>, card: &gtk::Box, list: Vec<flatpak::Remote>) {
     for r in list {
         let sub = format!("{} · {}", if r.system { "Everyone" } else { "Just you" }, r.url);
         let (row, end) = ui::row(Some(if r.disabled { "cloud_off" } else { "cloud_done" }), &format!("{}{}", if r.title.is_empty() { &r.name } else { &r.title }, if r.disabled { " (off)" } else { "" }), &sub);
-        let sw = gtk::Switch::new();
-        sw.set_active(!r.disabled);
+        let sw = ui::Switch::new();
         sw.set_valign(gtk::Align::Center);
         let (name, system) = (r.name.clone(), r.system);
         let me = s.clone();
-        sw.connect_state_set(move |_, on| {
+        ui::bind_switch(&sw, !r.disabled, move |on| {
             let (name, me) = (name.clone(), me.clone());
             glib::spawn_future_local(async move {
                 let args = vec!["remote-modify".to_string(), if on { "--enable".into() } else { "--disable".into() }, if system { "--system".into() } else { "--user".into() }, name.clone()];
@@ -261,7 +256,7 @@ fn fill_remotes(s: &Rc<Store>, card: &gtk::Box, list: Vec<flatpak::Remote>) {
                 }
                 me.refresh();
             });
-            glib::Propagation::Proceed
+            true
         });
         end.append(&sw);
         let del = kit::app::control("delete", "close");
@@ -297,15 +292,15 @@ fn fill_repos(card: &gtk::Box, repos: Vec<kit::pk::Repo>) {
     repos.sort_by(|a, b| b.enabled.cmp(&a.enabled).then(a.id.cmp(&b.id)));
     for r in repos {
         let (row, end) = ui::row(Some(if r.enabled { "inventory_2" } else { "block" }), if r.description.is_empty() { &r.id } else { &r.description }, &r.id);
-        let sw = gtk::Switch::new();
-        sw.set_active(r.enabled);
+        let sw = ui::Switch::new();
         sw.set_valign(gtk::Align::Center);
         let id = r.id.clone();
-        sw.connect_state_set(move |sw, on| {
-            let (id, sw) = (id.clone(), sw.clone());
+        let weak = sw.downgrade();
+        ui::bind_switch(&sw, r.enabled, move |on| {
+            let (id, weak) = (id.clone(), weak.clone());
             glib::spawn_future_local(async move {
                 if let Err(e) = kit::pk::repo_enable(&id, on).await {
-                    sw.set_active(!on);
+                    if let Some(sw) = weak.upgrade() { sw.put(!on); }
                     if let Some(s) = store() {
                         s.note(&e, true);
                     }
@@ -313,7 +308,7 @@ fn fill_repos(card: &gtk::Box, repos: Vec<kit::pk::Repo>) {
                     s.note(&format!("{id} {}", if on { "enabled" } else { "disabled" }), false);
                 }
             });
-            glib::Propagation::Proceed
+            true
         });
         end.append(&sw);
         card.append(&row);

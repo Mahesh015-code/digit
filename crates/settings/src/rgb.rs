@@ -10,11 +10,11 @@ use std::rc::Rc;
 pub fn section(body: &gtk::Box) {
     let card = desktop::section(body, "RGB lighting");
     let (row, end) = ui::row(Some("colors"), "RGB lighting", "Control device lights with OpenRGB. Effects vary by device");
-    let switch = gtk::Switch::new();
+    let switch = ui::Switch::new();
     switch.set_valign(gtk::Align::Center);
     end.append(&switch);
     card.append(&row);
-    let tools = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    let tools = ui::group();
     card.append(&tools);
     let more = gtk::Box::new(gtk::Orientation::Vertical, 4);
     body.append(&more);
@@ -103,7 +103,7 @@ fn server_row(card: &gtk::Box) {
         "Lights change at once instead of after a scan. Digit starts it when you log in"
     };
     let (row, end) = ui::row(Some("bolt"), "OpenRGB server", sub);
-    let switch = gtk::Switch::new();
+    let switch = ui::Switch::new();
     switch.set_valign(gtk::Align::Center);
     ui::bind_switch(&switch, on, |on| {
         if !desktop::save(rgb::SERVER, on.into()) { return false }
@@ -132,12 +132,11 @@ fn picker(card: &gtk::Box, icon: &str, title: &str, sub: &str, options: &[String
 fn slider(card: &gtk::Box, icon: &str, title: &str, value: u8) -> (gtk::Box, gtk::Scale) {
     let (row, end) = ui::row(Some(icon), title, "When supported by the effect");
     let scale = gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, 100.0, 1.0);
-    scale.set_size_request(190, -1);
     scale.set_value(value.into());
     let percent = ui::text(&format!("{value}%"), "mono");
     percent.set_width_chars(4);
     percent.set_xalign(1.0);
-    end.append(&scale);
+    end.append(&ui::slim(&scale, 190));
     end.append(&percent);
     scale.connect_value_changed(move |s| percent.set_text(&format!("{:.0}%", s.value())));
     card.append(&row);
@@ -149,7 +148,7 @@ fn editor(body: &gtk::Box, devices: Vec<Device>) {
     let mut options: Vec<_> = devices.iter().map(|d| d.name.clone()).collect();
     if devices.len() > 1 { options.push("All devices".into()); }
     let pick = picker(&card, "light_mode", "Device", "Choose one device or sync all lights", &options, 0);
-    let controls = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    let controls = ui::group();
     card.append(&controls);
     let render = move |pick: &gtk::DropDown| {
         while let Some(child) = controls.first_child() { controls.remove(&child); }
@@ -187,7 +186,7 @@ fn effects(card: &gtk::Box, devices: Vec<Device>) {
         Some(picker(card, "view_column", "Zone", "Direct mode only", &options, index))
     } else { None };
     let (follow, end) = ui::row(Some("palette"), "Match desktop accent", "Follow accent changes after applying");
-    let sync = gtk::Switch::new();
+    let sync = ui::Switch::new();
     sync.set_valign(gtk::Align::Center);
     sync.set_active(saved.is_some_and(|l| l.accent));
     end.append(&sync);

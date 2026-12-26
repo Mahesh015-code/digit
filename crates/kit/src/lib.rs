@@ -53,6 +53,7 @@ pub mod shape;
 pub mod signals;
 pub mod style;
 pub mod svgicon;
+pub mod switch;
 pub mod tag;
 pub mod ui;
 pub mod niri;

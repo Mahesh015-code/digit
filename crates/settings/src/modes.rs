@@ -3,12 +3,10 @@
 use crate::{desktop::saved, ui};
 use gtk::{gio, glib, prelude::*};
 use kit::modes::{self, ICONS, Mode, Modes};
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::rc::Rc;
 
 const POWER: [(&str, &str); 4] = [("", "Default"), ("power-saver", "Power Saver"), ("balanced", "Balanced"), ("performance", "Performance")];
-/// Icon tile colours for the fixed accents, in `ACCENTS` order after "wallpaper".
-const HUES: [&str; 8] = ["red", "orange", "yellow", "green", "blue", "indigo", "purple", "pink"];
 
 type Name = Rc<RefCell<String>>;
 type Catalog = Rc<Vec<(String, String, Option<gio::Icon>)>>;
@@ -19,8 +17,7 @@ struct Head {
     tile: gtk::Label,
     title: gtk::Label,
     sub: gtk::Label,
-    switch: gtk::Switch,
-    quiet: Rc<Cell<bool>>,
+    switch: ui::Switch,
     /// Shows the mode's wallpaper in its editor, once that is made; the picker sets it elsewhere.
     wallpaper: Shown,
 }
@@ -29,7 +26,7 @@ type Shown = Rc<RefCell<Option<Rc<dyn Fn(Option<&str>)>>>>;
 
 struct State {
     list: gtk::Box,
-    indicator: gtk::Switch,
+    indicator: ui::Switch,
     /// The modes shown, in order; a change to this list rebuilds the cards.
     names: RefCell<Vec<String>>,
     /// Names of the unfolded cards.
@@ -54,7 +51,7 @@ pub fn build() -> gtk::Widget {
     body.append(&ui::heading("Menu bar"));
     let card = ui::card();
     let (row, end) = ui::row(Some("toolbar"), "Show the active mode", "Its icon sits beside the status icons");
-    let indicator = gtk::Switch::new();
+    let indicator = ui::Switch::new();
     indicator.set_valign(gtk::Align::Center);
     let shown = Modes::read(&kit::prefs::read()).map_or(true, |m| m.indicator);
     ui::bind_switch(&indicator, shown, |on| saved(modes::edit(|m| {
@@ -127,12 +124,6 @@ fn fill(state: &Rc<State>) {
     }
 }
 
-/// The tile colour: the mode's own accent, or the colour its icon gets on other pages.
-fn hue(m: &Mode) -> &'static str {
-    let fixed = m.accent.as_deref().and_then(|a| kit::style::ACCENTS[1..].iter().position(|(hex, _)| hex.eq_ignore_ascii_case(a)));
-    fixed.map_or_else(|| ui::hue(m.glyph()), |i| HUES[i])
-}
-
 /// What a folded card says: when it's on or what turns it on, then what it changes.
 fn describe(modes: &Modes, m: &Mode) -> String {
     let mut parts = Vec::new();
@@ -160,15 +151,10 @@ fn describe(modes: &Modes, m: &Mode) -> String {
 
 fn paint(head: &Head, modes: &Modes, m: &Mode) {
     head.tile.set_text(m.glyph());
-    head.tile.set_css_classes(&["sym", "tile", hue(m)]);
+    head.tile.set_css_classes(&["sym", "glyph"]);
     head.title.set_text(&m.name);
     head.sub.set_text(&describe(modes, m));
-    let on = modes.current() == Some(m);
-    if head.switch.is_active() != on {
-        head.quiet.set(true);
-        head.switch.set_active(on);
-        head.quiet.set(false);
-    }
+    head.switch.put(modes.current() == Some(m));
     let show = head.wallpaper.borrow().clone();
     if let Some(show) = show { show(m.wallpaper.as_deref()); }
 }
@@ -178,7 +164,7 @@ fn change(name: &Name, f: impl FnOnce(&mut Mode)) -> bool {
 }
 
 fn card(state: &Rc<State>, modes: &Modes, m: &Mode) -> gtk::Box {
-    let outer = ui::card();
+    let outer = ui::list();
     let name: Name = Rc::new(RefCell::new(m.name.clone()));
     let (head, end) = ui::row(Some(m.glyph()), &m.name, "");
     let tile = head.first_child().and_downcast::<gtk::Label>().expect("row icon");
@@ -207,34 +193,25 @@ fn card(state: &Rc<State>, modes: &Modes, m: &Mode) -> gtk::Box {
         });
     }
     end.append(&remove);
-    let switch = gtk::Switch::new();
+    let switch = ui::Switch::new();
     switch.set_valign(gtk::Align::Center);
     switch.set_tooltip_text(Some("Turn on until you turn it off"));
-    let quiet = Rc::new(Cell::new(false));
-    {
-        let (name, quiet) = (name.clone(), quiet.clone());
-        switch.connect_active_notify(move |sw| {
-            if quiet.get() { return; }
-            let (on, mode) = (sw.is_active(), name.borrow().clone());
-            let done = saved(modes::edit(|m| {
-                if on { m.select(Some(&mode), None) }
-                else if m.current().is_some_and(|c| c.name == mode) { m.select(None, None) }
-                else { Ok(()) }
-            }));
-            if !done {
-                quiet.set(true);
-                sw.set_active(!on);
-                quiet.set(false);
-            }
-        });
-    }
+    let mine = name.clone();
+    ui::bind_switch(&switch, false, move |on| {
+        let mode = mine.borrow().clone();
+        saved(modes::edit(|m| {
+            if on { m.select(Some(&mode), None) }
+            else if m.current().is_some_and(|c| c.name == mode) { m.select(None, None) }
+            else { Ok(()) }
+        }))
+    });
     end.append(&switch);
     let arrow = ui::sym("expand_more");
     end.append(&arrow);
     head.set_cursor_from_name(Some("pointer"));
     outer.append(&head);
     let wallpaper = Shown::default();
-    let fold = Head { name: name.clone(), tile, title, sub, switch, quiet, wallpaper: wallpaper.clone() };
+    let fold = Head { name: name.clone(), tile, title, sub, switch, wallpaper: wallpaper.clone() };
     paint(&fold, modes, m);
     state.heads.borrow_mut().push(fold);
 
@@ -268,7 +245,7 @@ fn card(state: &Rc<State>, modes: &Modes, m: &Mode) -> gtk::Box {
             // The switch and the buttons in the head act on their own; they don't fold the card.
             let hit = g.widget().and_then(|w| w.pick(x, y, gtk::PickFlags::DEFAULT));
             let control = |t: glib::Type| hit.as_ref().is_some_and(|h| h.type_().is_a(t) || h.ancestor(t).is_some());
-            if control(gtk::Switch::static_type()) || control(gtk::Button::static_type()) { return; }
+            if control(ui::Switch::static_type()) || control(gtk::Button::static_type()) { return; }
             if let Some(reveal) = reveal.upgrade() { unfold(!reveal.reveals_child()); }
         });
     }
@@ -385,7 +362,7 @@ fn editor(state: &Rc<State>, content: &gtk::Box, head: &gtk::Box, name: &Name, w
     tri(content, name, "nightlight", "Night Light", m.night, |m, v| m.night = v);
     power(content, name, m.power.as_deref());
     let (row, end) = ui::row(Some("dock_to_bottom"), "Own Dock favorites", "Starts from your Dock; pins you change while it's on stay with this mode");
-    let sw = gtk::Switch::new();
+    let sw = ui::Switch::new();
     sw.set_valign(gtk::Align::Center);
     let mine = name.clone();
     ui::bind_switch(&sw, m.pins.is_some(), move |on| {
@@ -399,7 +376,7 @@ fn editor(state: &Rc<State>, content: &gtk::Box, head: &gtk::Box, name: &Name, w
     group(content, "Turn on by itself");
     let t = &m.triggers;
     let (row, end) = ui::row(Some("schedule"), "On a schedule", "A choice you make in Control Center comes first");
-    let timed = gtk::Switch::new();
+    let timed = ui::Switch::new();
     timed.set_valign(gtk::Align::Center);
     end.append(&timed);
     content.append(&row);
@@ -424,7 +401,7 @@ fn editor(state: &Rc<State>, content: &gtk::Box, head: &gtk::Box, name: &Name, w
     hours.append(&row);
     let (row, end) = ui::row(None, "Weekdays only", "Monday to Friday");
     row.add_css_class("nested");
-    let weekdays = gtk::Switch::new();
+    let weekdays = ui::Switch::new();
     weekdays.set_valign(gtk::Align::Center);
     end.append(&weekdays);
     hours.append(&row);

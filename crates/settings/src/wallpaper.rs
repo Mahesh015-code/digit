@@ -469,7 +469,8 @@ fn source(body: &gtk::Box, t: &toml::Table) {
     let (row, end) = ui::row(Some("folder"), "Wallpaper folder", "Leave empty to use Pictures and its wallpaper folders");
     let entry = gtk::Entry::new();
     entry.set_text(&prefs::get_str(t, "wall_dir", ""));
-    entry.set_width_chars(22);
+    entry.set_width_chars(8);
+    entry.set_max_width_chars(22);
     entry.set_hexpand(true);
     entry.set_placeholder_text(Some(&default.display().to_string()));
     ui::bind_entry(&entry, |text| {
@@ -607,6 +608,7 @@ fn fill(holder: &gtk::Box) {
     };
     // Every screen's map has its widgets; the main screen's places are the widgets' own settings.
     let widgets = crate::desktop::DeskWidgets::new(&t, &found[primary].output);
+    let maps = ui::block();
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 14);
     row.set_homogeneous(true);
     row.set_margin_start(16);
@@ -616,14 +618,14 @@ fn fill(holder: &gtk::Box) {
         "span" => {
             let (w, h, parts) = span_of(&found);
             let shown = shared(&card, "Picture on all screens");
-            card.append(&hint);
+            maps.append(&hint);
             let overlays = found.iter().zip(&parts).map(|(screen, part)| (widgets.overlay(&t, &screen.output), *part)).collect();
             let (map, frame, note) = Map::new(wallfocus::SPAN, w / h, parts.clone(), overlays, wallfocus::read(&t, wallfocus::SPAN));
             map.load(shown);
             row.append(&block(&map, &frame, &note, &format!("{} screens", found.len()), if found.len() > 1 { 0.7 } else { 0.5 }, None));
         }
         "separate" => {
-            card.append(&hint);
+            maps.append(&hint);
             for screen in &found {
                 let shown = picture(&t, layout, &screen.output);
                 let (refill, output) = (again(holder), screen.output.clone());
@@ -637,7 +639,7 @@ fn fill(holder: &gtk::Box) {
         }
         _ => {
             let shown = shared(&card, if found.len() > 1 { "Picture on all screens" } else { "Picture" });
-            card.append(&hint);
+            maps.append(&hint);
             for screen in &found {
                 let (map, frame, note) = Map::new(&screen.output, screen.w / screen.h, Vec::new(), vec![(widgets.overlay(&t, &screen.output), (0.0, 0.0, 1.0, 1.0))], wallfocus::read(&t, &screen.output));
                 map.load(shown.clone());
@@ -645,7 +647,8 @@ fn fill(holder: &gtk::Box) {
             }
         }
     }
-    card.append(&row);
+    maps.append(&row);
+    card.append(&maps);
 }
 
 #[cfg(test)]

@@ -292,6 +292,7 @@ pub fn css() -> String {
     let font = crate::prefs::text(&crate::prefs::read(), "font", "Readex Pro").replace(['"', '\\', ';', '{', '}'], "");
     let glyphs = glyph_family();
     let tiles = tile_css(&crate::prefs::text(&crate::prefs::read(), "ui_tiles", "colorful"), &i);
+    let switch = crate::switch::css(main, accent, on_accent);
     let lk = look();
     let [base, card, raised, pop, field] = surfaces(&lk, accent);
     let px = |v: f64| format!("{}px", (v * lk.round).round());
@@ -411,7 +412,7 @@ entry.side-search {{ margin: 0 2px 10px 2px; }}
 .card .row {{ transition: background-color 700ms cubic-bezier(0.2, 0, 0, 1); }}
 /* A row a switch above turns off fades out and back instead of greying at once. */
 .card .row label, .card .row image {{ transition: opacity 220ms cubic-bezier(0.2, 0, 0, 1), color 220ms cubic-bezier(0.2, 0, 0, 1), filter 220ms cubic-bezier(0.2, 0, 0, 1); }}
-.card .row switch, .card .row scale {{ transition: filter 220ms cubic-bezier(0.2, 0, 0, 1), background-color 200ms ease, color 200ms ease; }}
+.card .row scale {{ transition: filter 220ms cubic-bezier(0.2, 0, 0, 1), background-color 200ms ease, color 200ms ease; }}
 
 .sym {{ font-family: "{glyphs}"; font-size: 20px; font-weight: 400; }}
 .tile {{ color: #ffffff; border-radius: {r_tile}; min-width: 28px; min-height: 28px; font-size: 18px; box-shadow: inset 0 1px alpha(#ffffff, 0.18); }}
@@ -459,13 +460,10 @@ button.pill.danger {{ background: alpha({risk}, 0.16); color: {risk}; }}
 button.pill.danger:hover {{ background: alpha({risk}, 0.24); }}
 button.rgb-swatch {{ background: @d_field; border: none; border-radius: var(--r-ctl); padding: 5px; box-shadow: none; }}
 entry.search {{ background: @d_field; border-radius: calc(var(--r-ctl) + 2px); border: none; box-shadow: none; outline: none; padding: 6px 12px; min-height: 26px; color: {main}; }}
-switch {{ background: alpha({main}, 0.18); border: none; box-shadow: none; }}
-switch:checked {{ background: {accent}; }}
-switch slider {{ background: #ffffff; border: none; box-shadow: none; }}
-scale trough {{ background: alpha({main}, 0.14); border-radius: 4px; min-height: 4px; border: none; }}
+{switch}scale trough {{ background: alpha({main}, 0.14); border-radius: 4px; min-height: 4px; border: none; }}
 scale highlight {{ background: {accent}; border-radius: 4px; }}
 scale slider {{ background: #ffffff; border: none; box-shadow: none; min-width: 16px; min-height: 16px; margin: -6px; }}
-dropdown > button {{ background: alpha({main}, 0.10); border-radius: 12px; border: none; box-shadow: none; color: {main}; padding: 4px 12px; }}
+dropdown > button {{ background: alpha({main}, 0.10); border-radius: var(--r-ctl); border: none; box-shadow: none; color: {main}; padding: 4px 12px; }}
 progressbar trough {{ background: alpha({main}, 0.12); min-height: 4px; border-radius: 4px; border: none; }}
 progressbar progress {{ background: {accent}; min-height: 4px; border-radius: 4px; border: none; }}
 .swatch {{ min-width: 22px; min-height: 22px; padding: 0; border-radius: 999px; border: none; box-shadow: inset 0 0 0 1px alpha(#ffffff, 0.16); transition: box-shadow 160ms ease; }}

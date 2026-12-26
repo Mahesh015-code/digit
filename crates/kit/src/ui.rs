@@ -1,5 +1,7 @@
 use gtk::{pango, prelude::*};
 
+pub use crate::switch::{Switch, bind_action, bind_switch};
+
 pub fn hue(name: &str) -> &'static str {
     match name {
         "computer" | "language" | "lan" | "dns" | "vpn_key" | "signal_wifi_bad" | "wifi" | "wifi_off" | "wifi_find" | "wifi_lock" | "signal_wifi_0_bar" | "network_wifi_1_bar" | "network_wifi_2_bar" | "network_wifi_3_bar" | "signal_wifi_4_bar" | "bluetooth" | "bluetooth_disabled" | "bluetooth_searching" | "view_column" | "package_2" | "dock_to_bottom" | "side_navigation" | "select_window" | "description" => "blue",

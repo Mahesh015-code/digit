@@ -15,7 +15,7 @@ const ASSUMED: bool = true;
 pub fn section_for(body: &gtk::Box, t: &toml::Table) {
     let card = section(body, "Power");
     // A notice goes here when the computer has no power profiles service.
-    let notice = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    let notice = ui::group();
     card.append(&notice);
     let c = power::Choice::read(t);
     // Plugged in is the mode a computer without a battery always uses.
@@ -34,7 +34,7 @@ pub fn section_for(body: &gtk::Box, t: &toml::Table) {
         slider(&card, "bedtime", "Sleep on battery", "Minutes without input. 0 never sleeps on its own", power::IDLE_SLEEP_BATTERY, (0.0, 180.0, 5.0), sleep, power::IDLE_SLEEP_BATTERY_DEFAULT, 0),
     ];
     // The charge limit goes here when the battery has one.
-    let limit = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    let limit = ui::group();
     card.append(&limit);
     glib::spawn_future_local(async move {
         let Ok(conn) = kit::pk::system().await else { return };
@@ -158,7 +158,7 @@ fn missing(notice: &gtk::Box) {
 fn charge_limit(holder: &gtk::Box, conn: zbus::Connection, charge: power::Limit) {
     let sub = format!("Stops at {} % and charges again below {} %, so the battery ages slower", charge.end, charge.start);
     let (row, end) = ui::row(Some("health_and_safety"), "Charge limit", &sub);
-    let sw = gtk::Switch::new();
+    let sw = ui::Switch::new();
     sw.set_valign(gtk::Align::Center);
     sw.set_active(charge.on);
     let busy = Rc::new(std::cell::Cell::new(false));

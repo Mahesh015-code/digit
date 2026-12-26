@@ -41,10 +41,10 @@ pub fn build() -> gtk::Widget {
     scan.set_valign(gtk::Align::End);
     head.append(&scan);
     body.append(&head);
-    let networks = ui::card();
+    let networks = ui::list();
     body.append(&networks);
     let saved_head = ui::heading("Saved networks");
-    let saved = ui::card();
+    let saved = ui::list();
     body.append(&saved_head);
     body.append(&saved);
     let page = Rc::new(Page {
@@ -142,7 +142,7 @@ fn render(page: &Rc<Page>, w: Wifi) {
         _ => format!("Off · {}", w.interface),
     };
     let (row, end) = ui::row(Some(if w.enabled { "wifi" } else { "wifi_off" }), "Wi-Fi", &sub);
-    let sw = gtk::Switch::new();
+    let sw = ui::Switch::new();
     sw.set_active(w.enabled);
     sw.set_sensitive(w.device.is_some() && w.hardware);
     sw.set_valign(gtk::Align::Center);

@@ -24,7 +24,7 @@ pub fn build() -> gtk::Widget {
     let all: Vec<Bind> = keybinds::all().into_iter().filter(kit::setup::supports).filter(|b| !numbered(b)).collect();
     let across = keybinds::spaces_across();
     let mut group = "";
-    let mut card = ui::card();
+    let mut card = ui::list();
     for b in &all {
         if b.group != group {
             if !group.is_empty() {
@@ -32,7 +32,7 @@ pub fn build() -> gtk::Widget {
             }
             group = b.group;
             body.append(&ui::heading(group));
-            card = ui::card();
+            card = ui::list();
             if group == "Workspaces" {
                 spaces_rows(&card);
             }
@@ -364,7 +364,7 @@ fn fill_custom(holder: &gtk::Box) {
     }
     let live = kit::setup::shortcuts();
     let weak = holder.downgrade();
-    let card = ui::card();
+    let card = ui::list();
     let list = keybinds::custom();
     for (i, (keys, command, label)) in list.iter().enumerate() {
         let title = if label.is_empty() { command.as_str() } else { label.as_str() };

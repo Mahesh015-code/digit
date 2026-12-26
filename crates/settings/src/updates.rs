@@ -82,7 +82,7 @@ fn load_system(card: Rc<gtk::Box>, refresh: bool) {
                     return;
                 }
                 let Some(sorted) = pending.borrow_mut().take() else { return };
-                let inner = gtk::Box::new(gtk::Orientation::Vertical, 2);
+                let inner = ui::list();
                 for p in sorted.iter().take(300) {
                     let (r, end) = ui::row(None, p.name(), &format!("{} · {}", p.version(), p.repo()));
                     if p.info == pk::INFO_SECURITY {

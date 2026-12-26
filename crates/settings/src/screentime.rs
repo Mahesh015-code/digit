@@ -201,8 +201,10 @@ pub fn build() -> gtk::Widget {
             draw_chart(cr, w as f64, h as f64, (c.red() as f64, c.green() as f64, c.blue() as f64), &chart.borrow());
         });
     }
-    summary.append(&top);
-    summary.append(&area);
+    let block = ui::block();
+    block.append(&top);
+    block.append(&area);
+    summary.append(&block);
     body.append(&summary);
 
     body.append(&ui::heading("Apps"));

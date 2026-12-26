@@ -558,7 +558,7 @@ fn roles(detail: &gtk::Box, wm: Wm, o: &Out, outs: &[Out], refill: Refill) {
     } else {
         "The dock starts here and it has focus at login"
     });
-    let sw = gtk::Switch::new();
+    let sw = ui::Switch::new();
     sw.set_active(primary == o.name);
     sw.set_valign(gtk::Align::Center);
     {
@@ -683,7 +683,9 @@ pub fn build() -> gtk::Widget {
     area.set_content_height(250);
     area.set_hexpand(true);
     let card = ui::card();
-    card.append(&area);
+    let map = ui::block();
+    map.append(&area);
+    card.append(&map);
     body.append(&card);
     let detail = ui::card();
     body.append(&detail);
@@ -729,7 +731,7 @@ pub fn build() -> gtk::Widget {
             head.set_margin_bottom(4);
             detail.append(&head);
             let (row, end) = ui::row(Some("power_settings_new"), "Use this display", "");
-            let sw = gtk::Switch::new();
+            let sw = ui::Switch::new();
             sw.set_active(o.on);
             sw.set_valign(gtk::Align::Center);
             sw.set_sensitive(!(o.on && count_on <= 1));
@@ -835,7 +837,7 @@ pub fn build() -> gtk::Widget {
             if st.borrow().wm == Wm::Hypr {
                 // Applied with the rest, so a display that can't take it comes back by itself.
                 let (row, end) = ui::row(Some("palette"), "10-bit color", "Smoother gradients and the full range of wide-color content. Some capture apps may not support it");
-                let sw = gtk::Switch::new();
+                let sw = ui::Switch::new();
                 sw.set_active(o.ten_bit);
                 sw.set_valign(gtk::Align::Center);
                 let s2 = st.clone();
@@ -879,14 +881,13 @@ pub fn build() -> gtk::Widget {
                         let scale = gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.5, 2.0, 0.05);
                         scale.set_value(value);
                         scale.set_draw_value(false);
-                        scale.set_size_request(240, -1);
                         let s2 = st.clone();
                         scale.connect_value_changed(move |sc| {
                             let mut s = s2.borrow_mut();
                             let i = s.pick;
                             set(&mut s.outs[i], (sc.value() * 20.0).round() / 20.0);
                         });
-                        end.append(&scale);
+                        end.append(&ui::slim(&scale, 240));
                         detail.append(&row);
                     }
                 }

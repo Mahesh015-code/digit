@@ -62,7 +62,7 @@ pub(crate) fn accent(card: &gtk::Box, t: &toml::Table) {
 pub(crate) fn accent_tiles(card: &gtk::Box, current: &str, inherit: bool, pick: impl Fn(&str) -> bool + 'static) {
     // "From the wallpaper" previews the color the wallpaper gives right now.
     let wall = kit::theme::load().map(|th| th.hex("primary")).filter(|h| h.starts_with('#')).unwrap_or_else(|| "#d0bcff".into());
-    let block = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    let block = ui::block();
     let sub = if inherit { "Also colors this mode's icon. Default keeps your usual accent" } else { "Buttons, switches and highlights, in apps and the shell" };
     let (row, _) = ui::row(Some("colors"), "Accent", sub);
     block.append(&row);
@@ -271,7 +271,7 @@ const CORNERS: [(f64, &str); 4] = [(0.15, "Square"), (0.55, "Subtle"), (1.0, "Ro
 
 /// A row followed by a strip of picture tiles, one per option; returns the whole block.
 pub(crate) fn tiles(card: &gtk::Box, icon: &str, title: &str, sub: &str, items: Vec<(&str, gtk::Widget)>, at: usize, pick: impl Fn(usize) -> bool + 'static) -> gtk::Box {
-    let block = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    let block = ui::block();
     let (row, _) = ui::row(Some(icon), title, sub);
     block.append(&row);
     // A grid that folds onto more lines when the window is too narrow for one.
@@ -385,8 +385,8 @@ pub(crate) fn surfaces(card: &gtk::Box, icon: &str, title: &str, sub: &str, curr
     tiles(card, icon, title, sub, items, at, move |i| save("ui_surface", toml::Value::String(SURFACES[i].0.to_string())))
 }
 
-fn find_switch(w: &gtk::Widget) -> Option<gtk::Switch> {
-    if let Some(s) = w.downcast_ref::<gtk::Switch>() {
+fn find_switch(w: &gtk::Widget) -> Option<ui::Switch> {
+    if let Some(s) = w.downcast_ref::<ui::Switch>() {
         return Some(s.clone());
     }
     let mut child = w.first_child();
@@ -438,7 +438,7 @@ fn advanced_rows(card: &gtk::Box) -> gtk::Box {
     let reveal = gtk::Revealer::new();
     reveal.set_transition_type(gtk::RevealerTransitionType::SlideDown);
     reveal.set_transition_duration(200);
-    let rows = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    let rows = ui::group();
     reveal.set_child(Some(&rows));
     card.append(&reveal);
     let click = gtk::GestureClick::new();
@@ -456,7 +456,7 @@ pub(crate) fn toggle(card: &gtk::Box, icon: &str, title: &str, sub: &str, key: &
     let (row, end) = ui::row(Some(icon), title, detail.unwrap_or(sub));
     controlled_row(&row, key, sub);
     let on = on && detail.is_none();
-    let sw = gtk::Switch::new();
+    let sw = ui::Switch::new();
     sw.set_valign(gtk::Align::Center);
     ui::bind_switch(&sw, on, move |on| save(key, toml::Value::Boolean(on)));
     end.append(&sw);
@@ -471,7 +471,6 @@ pub(crate) fn slider(card: &gtk::Box, icon: &str, title: &str, sub: &str, key: &
     scale.set_value(value);
     scale.set_digits(digits);
     scale.set_draw_value(false);
-    scale.set_size_request(240, -1);
     let reset = gtk::Button::new();
     reset.set_child(Some(&ui::sym("restart_alt")));
     reset.add_css_class("ctl");
@@ -551,7 +550,6 @@ pub(crate) fn slider(card: &gtk::Box, icon: &str, title: &str, sub: &str, key: &
     });
     label.add_controller(click);
     end.append(&reset);
-    end.append(&value_slot);
     // Opacity preserves the button's slot; sensitivity removes the invisible focus target.
     let update = move |s: &gtk::Scale| {
         label.set_text(&format!("{:.precision$}", s.value()));
@@ -594,7 +592,8 @@ pub(crate) fn slider(card: &gtk::Box, icon: &str, title: &str, sub: &str, key: &
         glib::Propagation::Stop
     });
     scale.add_controller(wheel);
-    end.append(&scale);
+    end.append(&ui::slim(&scale, 240));
+    end.append(&value_slot);
     card.append(&row);
     row
 }
@@ -708,7 +707,7 @@ pub fn build(page: &str, title: &str, lead: &str) -> gtk::Widget {
         let mut child = notice.and_then(|w| w.next_sibling());
         while let Some(c) = child {
             child = c.next_sibling();
-            if c.has_css_class("card") { c.set_sensitive(false); }
+            if c.has_css_class("deck") { c.set_sensitive(false); }
         }
     }
     // A page of one section doesn't repeat its name under the title.
@@ -936,10 +935,9 @@ fn cursor_preview(theme: &str) -> gtk::Widget {
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     for names in [&["left_ptr", "default", "arrow"][..], &["hand2", "pointer", "pointing_hand"][..], &["xterm", "text", "ibeam"][..]] {
         if let Some(texture) = kit::cursors::image(theme, names, 24) {
-            let picture = gtk::Picture::for_paintable(&texture);
-            picture.set_size_request(22, 22);
-            picture.set_content_fit(gtk::ContentFit::Contain);
-            row.append(&picture);
+            let image = gtk::Image::from_paintable(Some(&texture));
+            image.set_pixel_size(24);
+            row.append(&image);
         }
     }
     row.upcast()
@@ -1083,7 +1081,7 @@ fn roundness(body: &gtk::Box, t: &toml::Table) {
     let screen_row = toggle(&card, "fit_screen", "Rounded screen corners", "Softens the corners of every display", "screen_round", prefs::get_bool(t, "screen_round", false));
     let follows = prefs::get_bool(t, "notch_round_follow", true) && prefs::get_bool(t, "screen_round_follow", true);
     let (follow_row, end) = ui::row(Some("join"), "Notch and screen corners follow", "They round like the apps. Turn off to set their own below");
-    let follow = gtk::Switch::new();
+    let follow = ui::Switch::new();
     follow.set_valign(gtk::Align::Center);
     ui::bind_switch(&follow, follows, |on| save_many(&[("notch_round_follow", toml::Value::Boolean(on)), ("screen_round_follow", toml::Value::Boolean(on))]));
     end.append(&follow);
@@ -1111,7 +1109,7 @@ fn dock(body: &gtk::Box, t: &toml::Table) {
     let shows = keys("dock").map(|k| format!("{k} shows or hides it")).unwrap_or_default();
     let visibility = choice(&dock, "dock_to_bottom", "Visibility", &shows, "dock_mode", &[("on", "Always shown"), ("autohide", "Auto-hide"), ("smart", "Hide when windows are open"), ("off", "Off")], &prefs::get_str(t, "dock_mode", "smart"));
     // With the dock off, the rest has nothing to change.
-    let rest = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    let rest = ui::group();
     visibility.enable_when(&rest, |v| v != "off");
     dock.append(&rest);
     let dock = rest;
@@ -1124,7 +1122,7 @@ fn dock(body: &gtk::Box, t: &toml::Table) {
     // The Trash, and a hidden dock sliding in while something flies to it, as one choice.
     {
         let (row, end) = ui::row(Some("delete"), "Trash", "At the end of the dock. A hidden dock slides in while a deleted file flies to it");
-        let sw = gtk::Switch::new();
+        let sw = ui::Switch::new();
         sw.set_valign(gtk::Align::Center);
         ui::bind_switch(&sw, prefs::get_bool(&t, "dock_trash", true), |on| save_many(&[("dock_trash", toml::Value::Boolean(on)), ("dock_trash_reveal", toml::Value::Boolean(on))]));
         end.append(&sw);
@@ -1376,6 +1374,7 @@ fn corners_picker(card: &gtk::Box, t: &toml::Table) {
             None => corners::read(prefs),
         }
     };
+    let all = ui::block();
     let screen = gtk::Overlay::new();
     screen.set_halign(gtk::Align::Center);
     screen.set_margin_top(12);
@@ -1385,7 +1384,7 @@ fn corners_picker(card: &gtk::Box, t: &toml::Table) {
     picture.set_content_height(248);
     picture.set_draw_func(|_, cr, w, h| {
         let (w, h) = (w as f64, h as f64);
-        cr.set_source_rgb(0.1, 0.1, 0.13);
+        cr.set_source_rgb(0.05, 0.05, 0.06);
         kit::paint::rounded(cr, 0.0, 0.0, w, h, 14.0);
         let _ = cr.fill();
         cr.set_source_rgb(0.0, 0.0, 0.0);
@@ -1449,9 +1448,10 @@ fn corners_picker(card: &gtk::Box, t: &toml::Table) {
             }
             true
         }));
-        card.append(&row);
+        all.append(&row);
     }
-    card.append(&screen);
+    all.append(&screen);
+    card.append(&all);
 }
 
 fn screen_edges(body: &gtk::Box, t: &toml::Table) {
@@ -1533,9 +1533,9 @@ pub(crate) fn widget_sheet(id: &str, group: &gio::SimpleActionGroup) -> Option<(
     head.append(&close);
     sheet.append(&head);
     let switch_for = |key: &str| {
-        let sw = gtk::Switch::new();
+        let sw = ui::Switch::new();
         sw.set_valign(gtk::Align::Center);
-        sw.set_action_name(Some(&format!("desk.{}", option_action(key))));
+        if let Some(action) = group.lookup_action(&option_action(key)) { ui::bind_action(&sw, &action); }
         sw
     };
     // What it shows.
@@ -1648,8 +1648,10 @@ fn power(body: &gtk::Box, t: &toml::Table) {
     let timeline = gtk::DrawingArea::new();
     timeline.set_content_height(72);
     timeline.set_hexpand(true);
-    let holder = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    holder.add_css_class("corners");
+    timeline.set_margin_start(14);
+    timeline.set_margin_end(14);
+    timeline.set_margin_bottom(6);
+    let holder = ui::block();
     holder.append(&timeline);
     power.append(&holder);
     let rows = [
@@ -2457,7 +2459,7 @@ fn search(body: &gtk::Box, t: &toml::Table) {
         icon.set_pixel_size(28);
         icon.set_valign(gtk::Align::Center);
         row.prepend(&icon);
-        let sw = gtk::Switch::new();
+        let sw = ui::Switch::new();
         sw.set_valign(gtk::Align::Center);
         let initial = states[i].1.get();
         let states = states.clone();
@@ -2498,7 +2500,7 @@ fn scopes(body: &gtk::Box, t: &toml::Table) {
     for (key, name, icon, note) in SCOPES {
         let (row, end) = ui::row(Some(icon), name, note);
         end.append(&ui::badge(key, ""));
-        let sw = gtk::Switch::new();
+        let sw = ui::Switch::new();
         sw.set_valign(gtk::Align::Center);
         let initial = !off.borrow().iter().any(|k| k == key);
         let off = off.clone();

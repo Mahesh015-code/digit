@@ -94,7 +94,7 @@ fn settings_controls_and_dialogs() {
     assert_eq!(read().find("Deep work").unwrap().accent.as_deref(), Some("#4fb3ff"));
     assert_eq!(prefs::read().get("ui_accent"), None, "a mode's accent leaves the usual one alone");
     // The new mode is the last card, so its head switch is the last one of its kind.
-    let on = widgets(&modes).into_iter().filter_map(|w| w.downcast::<gtk::Switch>().ok())
+    let on = widgets(&modes).into_iter().filter_map(|w| w.downcast::<ui::Switch>().ok())
         .filter(|s| s.tooltip_text().as_deref() == Some("Turn on until you turn it off")).last().unwrap();
     on.set_active(true);
     assert_eq!(read().current().map(|m| m.name.as_str()), Some("Deep work"));
@@ -110,13 +110,13 @@ fn settings_controls_and_dialogs() {
     // A rebuilt page must wait for allocation rather than lose its saved offset.
     let window = gtk::Window::new();
     let (page, body) = ui::page("Motion", "");
-    let switch = gtk::Switch::new();
+    let switch = ui::Switch::new();
     body.append(&switch);
     window.set_child(Some(&page));
     gtk::prelude::GtkWindowExt::set_focus(&window, Some(&switch));
     let path = crate::focus_path(page.upcast_ref()).expect("focused switch belongs to the page");
     let (next, body) = ui::page("Motion", "");
-    let switch = gtk::Switch::new();
+    let switch = ui::Switch::new();
     switch.set_active(true);
     body.append(&switch);
     crate::restore_page(next.upcast_ref(), 420.0, Some(path));
@@ -163,7 +163,93 @@ fn settings_controls_and_dialogs() {
     assert!(!buttons[1].is_active());
     assert_eq!(calls.get(), 1, "restoring a selection must not try to save again");
 
-    let sw = gtk::Switch::new();
+    // A row standing alone turns its switch, whichever of the two got its place first.
+    let click = |row: &gtk::Box| {
+        for g in row.observe_controllers().iter::<glib::Object>().flatten().filter_map(|c| c.downcast::<gtk::GestureClick>().ok()) {
+            g.emit_by_name::<()>("released", &[&1i32, &0f64, &0f64]);
+        }
+    };
+    let deck = ui::card();
+    let first = ui::Switch::new();
+    let (row, end) = ui::row(None, "Name", "What it does");
+    end.append(&first);
+    deck.append(&row);
+    let (later, end) = ui::row(None, "Name", "What it does");
+    deck.append(&later);
+    end.append(&ui::Switch::new());
+    assert!(row.has_css_class("toggle") && later.has_css_class("toggle"));
+    row.size_allocate(&gtk::Allocation::new(0, 0, 400, 60), -1);
+    click(&row);
+    assert!(first.is_active(), "a click on the row turns it");
+    first.set_sensitive(false);
+    click(&row);
+    assert!(first.is_active(), "a switch that can't be turned stays");
+    // Choices open in the same place under every row. Without a window the list itself stays shut.
+    for (labels, beside) in [(&["On", "Off"][..], 0), (&["The focused screen", "A window"][..], 90)] {
+        let (row, end) = ui::row(None, "Name", "What it does");
+        let pick = kit::ui::dropdown(labels, 0);
+        if beside > 0 { end.append(&gtk::Box::builder().width_request(beside).build()); }
+        end.append(&pick);
+        row.size_allocate(&gtk::Allocation::new(0, 0, 600, 60), -1);
+        let list = widgets(&pick).into_iter().find_map(|w| w.downcast::<gtk::Popover>().ok()).unwrap();
+        pick.first_child().unwrap().set_state_flags(gtk::StateFlags::CHECKED, false);
+        let (at, (x, y)) = (pick.compute_bounds(&row).unwrap(), list.offset());
+        assert_eq!(((at.x() + at.width()) as i32 + x, (at.y() + at.height()) as i32 + y), (row.width(), row.height() + 6));
+    }
+    // In a list the row may do something else.
+    let list = ui::list();
+    let (row, end) = ui::row(None, "Name", "");
+    end.append(&ui::Switch::new());
+    list.append(&row);
+    assert!(!row.has_css_class("toggle"));
+
+    // Rows keep their places at every width: one to a line, controls at the end, level with the
+    // words. What's folded away takes no gap.
+    let deck = ui::card();
+    let rows: Vec<_> = (0..3).map(|i| {
+        let (row, end) = ui::row(None, "Name", "Words enough that they need a line of their own to be read");
+        end.set_size_request(if i == 1 { 240 } else { 40 }, 20);
+        deck.append(&row);
+        if i == 0 { deck.append(&gtk::Revealer::builder().child(&gtk::Label::new(Some("Folded"))).build()); }
+        (row, end)
+    }).collect();
+    let least = deck.measure(gtk::Orientation::Horizontal, -1).0;
+    for width in [least, 500, 700, 1400] {
+        let height = deck.measure(gtk::Orientation::Vertical, width).1;
+        deck.size_allocate(&gtk::Allocation::new(0, 0, width, height), -1);
+        let mut below = 0;
+        for (row, end) in &rows {
+            let place = row.compute_bounds(&deck).unwrap();
+            assert_eq!((place.x() as i32, place.y() as i32, place.width() as i32), (0, below, width));
+            below += place.height() as i32 + crate::tiles::GAP;
+            let (words, at) = (end.prev_sibling().unwrap().compute_bounds(row).unwrap(), end.compute_bounds(row).unwrap());
+            assert!(at.x() >= words.x() + words.width(), "beside the words at {width}");
+            assert!((at.center().y() - words.center().y()).abs() <= 1.0);
+            assert!(words.width() >= 150.0);
+        }
+        assert_eq!(height, below - crate::tiles::GAP);
+    }
+    // Sliders line up under each other, and only give up length once the words have no more to.
+    let sliders: Vec<_> = ["", "Short", "Words enough that they need a line of their own to be read, and then some more of it"].into_iter().map(|sub| {
+        let (row, end) = ui::row(Some("info"), "Name", sub);
+        let slider = ui::slim(&gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, 1.0, 0.1), 240);
+        end.append(&slider);
+        (row, slider)
+    }).collect();
+    let least = sliders.iter().map(|(row, _)| row.measure(gtk::Orientation::Horizontal, -1).0).max().unwrap();
+    for (width, long) in [(least, 120), (least + 60, 180), (least + 120, 240), (900, 240)] {
+        for (row, slider) in &sliders {
+            // Also in a row left taller than it needs to be.
+            for spare in [0, 12] {
+                row.size_allocate(&gtk::Allocation::new(0, 0, width, row.measure(gtk::Orientation::Vertical, width).1 + spare), -1);
+                assert_eq!(slider.width(), long, "at {width}");
+            }
+            let words = widgets(row).into_iter().find(|w| w.is::<gtk::Box>() && w.hexpands()).unwrap();
+            assert_eq!(row.measure(gtk::Orientation::Vertical, width).1, words.measure(gtk::Orientation::Vertical, words.width()).1.max(slider.measure(gtk::Orientation::Vertical, long).1).max(row.first_child().unwrap().measure(gtk::Orientation::Vertical, -1).1), "no taller than what's in it at {width}");
+        }
+    }
+
+    let sw = ui::Switch::new();
     ui::bind_switch(&sw, true, |_| false);
     sw.set_active(false);
     assert!(sw.is_active());
@@ -220,7 +306,7 @@ fn settings_controls_and_dialogs() {
     assert!(inputs.iter().all(|w| !w.is_sensitive()));
     let body = gtk::Box::new(gtk::Orientation::Vertical, 0);
     let row = desktop::toggle(&body, "test", "Test switch", "", "test_switch", true);
-    let sw = widgets(&row).into_iter().find_map(|w| w.downcast::<gtk::Switch>().ok()).unwrap();
+    let sw = widgets(&row).into_iter().find_map(|w| w.downcast::<ui::Switch>().ok()).unwrap();
     sw.set_active(false);
     assert!(sw.is_active());
     desktop::choice(&body, "test", "Test choice", "", "test_choice", &[("a", "A"), ("b", "B")], "a");
@@ -357,10 +443,10 @@ fn settings_controls_and_dialogs() {
     std::fs::write(prefs::path(), accepted).unwrap();
     logos[0].set_active(true);
     assert_eq!(prefs::get_str(&prefs::read(), "menubar_logo", ""), "distro");
-    let enabled_row = widgets(&notch_page).into_iter().filter_map(|w| w.downcast::<gtk::Label>().ok()).filter(|l| l.text() == "App menus" && l.has_css_class("name")).filter_map(|l| l.parent()?.parent()).find(|row| widgets(row).into_iter().any(|w| w.is::<gtk::Switch>())).unwrap();
-    let enabled = widgets(&enabled_row).into_iter().find_map(|w| w.downcast::<gtk::Switch>().ok()).unwrap();
+    let enabled_row = widgets(&notch_page).into_iter().filter_map(|w| w.downcast::<gtk::Label>().ok()).filter(|l| l.text() == "App menus" && l.has_css_class("name")).filter_map(|l| l.parent()?.parent()).find(|row| widgets(row).into_iter().any(|w| w.is::<ui::Switch>())).unwrap();
+    let enabled = widgets(&enabled_row).into_iter().find_map(|w| w.downcast::<ui::Switch>().ok()).unwrap();
     let icon_row = widgets(&notch_page).into_iter().filter_map(|w| w.downcast::<gtk::Label>().ok()).find(|l| l.text() == "Focused app icon").unwrap().parent().unwrap().parent().unwrap();
-    let icon = widgets(&icon_row).into_iter().find_map(|w| w.downcast::<gtk::Switch>().ok()).unwrap();
+    let icon = widgets(&icon_row).into_iter().find_map(|w| w.downcast::<ui::Switch>().ok()).unwrap();
     assert!(icon.is_active());
     icon.set_active(false);
     assert!(!prefs::get_bool(&prefs::read(), "menubar_app_icon", true));
@@ -497,7 +583,9 @@ fn recording_page_tracks_optional_recorder_and_indexes_rows() {
     }
     let page = crate::build_page("recording");
     let all = widgets(&page);
-    let cards: Vec<_> = all.iter().filter(|w| w.has_css_class("card")).collect();
+    // The sections' own cards, without the groups inside them.
+    let inside = |w: &gtk::Widget| std::iter::successors(w.parent(), |p| p.parent()).any(|p| p.has_css_class("deck"));
+    let cards: Vec<_> = all.iter().filter(|w| w.has_css_class("deck") && !inside(w)).collect();
     assert_eq!(cards.len(), if present { 6 } else { 7 });
     let settings = if present { &cards[..] } else { &cards[1..] };
     assert!(settings.iter().all(|card| card.is_sensitive() == present));
@@ -525,7 +613,7 @@ fn recording_page_tracks_optional_recorder_and_indexes_rows() {
     }
     for (title, expected) in [("Show the pointer", true), ("System sound", true), ("Microphone", false)] {
         let row = rows.iter().find(|r| widgets(**r).iter().filter_map(|w| w.downcast_ref::<gtk::Label>()).any(|l| l.text() == title)).unwrap();
-        let switch = widgets(*row).into_iter().find_map(|w| w.downcast::<gtk::Switch>().ok()).unwrap();
+        let switch = widgets(*row).into_iter().find_map(|w| w.downcast::<ui::Switch>().ok()).unwrap();
         assert_eq!(switch.is_active(), expected);
     }
     assert!(!prefs::path().exists(), "building the page must not write defaults");
@@ -582,7 +670,7 @@ fn rgb_lighting_stays_off_until_turned_on_and_then_asks_for_openrgb() {
     let shown = labels(&page);
     assert!(shown.iter().any(|t| t == "Headset batteries"));
     assert!(!shown.iter().any(|t| t == "OpenRGB isn't installed" || t == "Scanning for lights…"), "nothing of OpenRGB shows while it's off");
-    let switch = widgets(&page).into_iter().find_map(|w| w.downcast::<gtk::Switch>().ok()).unwrap();
+    let switch = widgets(&page).into_iter().find_map(|w| w.downcast::<ui::Switch>().ok()).unwrap();
     assert!(!switch.is_active());
     switch.set_active(true);
     assert!(prefs::get_bool(&prefs::read(), kit::rgb::ENABLED, false));

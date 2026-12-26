@@ -134,7 +134,7 @@ fn fill(list: &gtk::Box, rules: &Rules, open: &Open) {
 
 fn card(list: &gtk::Box, rules: &Rules, open: &Open, i: usize) -> gtk::Box {
     let rule = rules.borrow()[i].clone();
-    let outer = ui::card();
+    let outer = ui::list();
     // The head says what the rule does and folds the rest away.
     let (name, does) = heading(&rule);
     let (head, end) = ui::row(Some("rule"), &name, &does);
@@ -248,7 +248,7 @@ fn card(list: &gtk::Box, rules: &Rules, open: &Open, i: usize) -> gtk::Box {
 
     let switch = |icon: &str, name: &str, sub: &str, on: bool, set: fn(&mut Rule, bool)| {
         let (row, end) = ui::row(Some(icon), name, sub);
-        let sw = gtk::Switch::new();
+        let sw = ui::Switch::new();
         sw.set_valign(gtk::Align::Center);
         let (rules, said) = (rules.clone(), said.clone());
         ui::bind_switch(&sw, on, move |on| {

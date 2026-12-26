@@ -217,7 +217,7 @@ impl Net {
         more.set_tooltip_text(Some("Settings"));
         self.opens(&more, &line.path);
         end.append(&more);
-        let switch = gtk::Switch::new();
+        let switch = ui::Switch::new();
         switch.set_valign(gtk::Align::Center);
         switch.set_active(line.active.is_some());
         let (weak, line) = (Rc::downgrade(self), line.clone());
@@ -388,7 +388,7 @@ fn sheet(net: &Rc<Net>, parent: Option<gtk::Window>, line: Line, encrypts: bool)
     let card = ui::card();
     list.append(&card);
     let (row, end) = ui::row(None, "Connect automatically", if line.kind == Kind::Vpn { "Together with the network" } else { "Whenever it's there" });
-    let auto = gtk::Switch::new();
+    let auto = ui::Switch::new();
     auto.set_active(was.autoconnect);
     auto.set_valign(gtk::Align::Center);
     end.append(&auto);

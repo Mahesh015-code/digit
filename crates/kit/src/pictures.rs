@@ -238,7 +238,10 @@ pub fn accent(a: &gtk::DrawingArea, cr: &Cr, w: f64, h: f64, (r, g, b): (f64, f6
     cr.set_source_rgb(r, g, b);
     let _ = cr.fill();
     cr.arc(sx + 24.0 - 6.5, y + 6.5, 4.5, 0.0, TAU);
-    cr.set_source_rgb(1.0, 1.0, 1.0);
+    // The knob in what's written on the accent, as on the switches themselves.
+    let hex = format!("#{:02x}{:02x}{:02x}", (r * 255.0).round() as u8, (g * 255.0).round() as u8, (b * 255.0).round() as u8);
+    let (kr, kg, kb) = rgb(crate::style::custom_accent(&hex).map_or("#ffffff", |(_, on)| on));
+    cr.set_source_rgb(kr, kg, kb);
     let _ = cr.fill();
 }
 

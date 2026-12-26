@@ -104,6 +104,8 @@ pub fn end() {
 }
 
 pub use kit::ui::*;
+// Settings' own, over the plainer ones other apps share.
+pub use crate::tiles::{block, card, group, list, row, slim};
 
 /// Grouped choices keep their last saved selection when a write fails.
 pub fn select_buttons(buttons: &[gtk::ToggleButton], selected: Option<usize>, changed: impl Fn(usize) -> bool + 'static) {
@@ -147,22 +149,6 @@ pub fn segmented(labels: &[&str], selected: usize, changed: impl Fn(usize) -> bo
     }).collect();
     select_buttons(&buttons, Some(selected), changed);
     bar
-}
-
-pub fn bind_switch(sw: &gtk::Switch, initial: bool, changed: impl Fn(bool) -> bool + 'static) {
-    sw.set_active(initial);
-    let accepted = Cell::new(initial);
-    let restoring = Cell::new(false);
-    sw.connect_active_notify(move |s| {
-        if restoring.get() { return; }
-        if changed(s.is_active()) {
-            accepted.set(s.is_active());
-        } else {
-            restoring.set(true);
-            s.set_active(accepted.get());
-            restoring.set(false);
-        }
-    });
 }
 
 /// Text fields share validation, delayed saving and a flush on Enter or focus loss.

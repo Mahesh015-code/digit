@@ -218,7 +218,7 @@ fn open(app: &gtk::Application) {
             .map(|g| {
                 let widget = gtk::Box::new(gtk::Orientation::Vertical, 0);
                 widget.append(&ui::heading(g.name));
-                let card = ui::card();
+                let card = ui::list();
                 let rows = g.entries.iter().map(|e| {
                     let r = row(e);
                     card.append(&r);

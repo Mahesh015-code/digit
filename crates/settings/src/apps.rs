@@ -68,7 +68,7 @@ pub fn build() -> gtk::Widget {
     search.set_margin_top(10);
     search.set_margin_bottom(6);
     body.append(&search);
-    let list = Rc::new(ui::card());
+    let list = Rc::new(ui::list());
     body.append(&*list);
     load(list.clone(), search.clone());
     let l = list.clone();
@@ -132,7 +132,7 @@ fn load(list: Rc<gtk::Box>, search: gtk::SearchEntry) {
             // Shown in the app grid and Spotlight; tools that come with other software start off.
             let t = prefs::read();
             let shown = !kit::hidden::hidden(&id, &kit::hidden::list(&t, "apps_hidden"), &kit::hidden::list(&t, "apps_shown"));
-            let sw = gtk::Switch::new();
+            let sw = ui::Switch::new();
             sw.set_valign(gtk::Align::Center);
             sw.set_tooltip_text(Some("Show in the app grid and Spotlight"));
             ui::bind_switch(&sw, shown, move |on| crate::desktop::saved(kit::hidden::save(&id, !on)));

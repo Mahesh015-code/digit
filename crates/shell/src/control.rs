@@ -325,6 +325,14 @@ fn fill(s: &gtk::Snapshot, r: &gsk::RoundedRect, c: Rgb) {
     s.pop();
 }
 
+/// The apps' switch, `on` of the way across, with its left at `x` and its middle at `mid`.
+fn switch(s: &gtk::Snapshot, pal: &kit::palette::Palette, x: f64, mid: f64, on: f64) {
+    use kit::switch::{HEIGHT, INSET, KNOB, OFF, WIDTH};
+    fill(s, &rounded(x, mid - HEIGHT / 2.0, WIDTH, HEIGHT, HEIGHT / 2.0), pal.accent.mix(pal.ink_main.alpha(OFF), on));
+    let at = x + INSET + (WIDTH - KNOB - 2.0 * INSET) * on;
+    fill(s, &rounded(at, mid - KNOB / 2.0, KNOB, KNOB, KNOB / 2.0), pal.on_accent.mix(pal.ink_main, on));
+}
+
 /// The filled part of a slider's track, from its start; nothing at all when there's none.
 fn bar_fill(s: &gtk::Snapshot, x: f64, mid: f64, w: f64, ink: Rgb) {
     if w >= 1.0 {

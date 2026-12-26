@@ -39,10 +39,10 @@ pub fn build() -> gtk::Widget {
     scan.set_valign(gtk::Align::End);
     head.append(&scan);
     body.append(&head);
-    let devices = ui::card();
+    let devices = ui::list();
     body.append(&devices);
     let nearby_head = ui::heading("Nearby devices");
-    let nearby = ui::card();
+    let nearby = ui::list();
     body.append(&nearby_head);
     body.append(&nearby);
     let page = Rc::new(Page {
@@ -222,7 +222,7 @@ fn adapter_card(page: &Rc<Page>, snap: &Snapshot, pick: Option<&Adapter>) {
 
 fn switch(card: &gtk::Box, icon: &str, title: &str, sub: &str, on: bool, sensitive: bool, changed: impl Fn(bool) + 'static) {
     let (row, end) = ui::row(Some(icon), title, sub);
-    let sw = gtk::Switch::new();
+    let sw = ui::Switch::new();
     sw.set_active(on);
     sw.set_sensitive(sensitive);
     sw.set_valign(gtk::Align::Center);

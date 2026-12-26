@@ -23,6 +23,7 @@ mod screentime;
 mod search;
 mod style;
 mod system;
+mod tiles;
 mod ui;
 mod updates;
 mod wallpaper;
@@ -474,9 +475,7 @@ fn window(app: &gtk::Application) -> gtk::ApplicationWindow {
             group = g;
         }
         let b = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-        let t = ui::tile(icon);
-        t.add_css_class("small");
-        b.append(&t);
+        b.append(&ui::sym(icon));
         b.append(&ui::text(label, "name"));
         let row = gtk::ListBoxRow::new();
         row.set_child(Some(&b));
