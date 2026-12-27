@@ -31,6 +31,11 @@ fn empty(spaces: &[crate::compositor::Space], output: &str) -> bool {
 }
 
 impl View {
+    /// Whether the desktop itself is what this screen shows, so the menu bar has its menus.
+    pub(super) fn bare(&self) -> bool {
+        empty(&self.app.spaces.borrow(), &self.output)
+    }
+
     fn away(&self) -> Away {
         if self.app.dock() != Dock::Screen {
             return Away { bar: false, notch: false };
@@ -38,7 +43,7 @@ impl View {
         let held = self.near || self.strip.as_ref().is_some_and(|s| s.held().is_some());
         let lights = self.app.lights.borrow();
         let busy = self.open || self.dropping || self.pill.showing() || lights.count() > 0 || !matches!(self.want, Head::Idle(_));
-        let empty = !crate::intro::playing() && empty(&self.app.spaces.borrow(), &self.output);
+        let empty = !crate::intro::playing() && self.bare();
         away(&self.app.prefs.borrow().menubar_hide, empty, held, busy, self.app.wide())
     }
 
@@ -71,6 +76,7 @@ impl View {
             up: self.bar_shift(now),
             hidden: self.bar_hidden() && self.bar_away.settled(now),
             shaded: crate::shade::on(&self.output),
+            bare: self.bare(),
         }
     }
 

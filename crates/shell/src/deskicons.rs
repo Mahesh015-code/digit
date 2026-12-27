@@ -29,6 +29,7 @@ mod rename;
 mod render;
 mod state;
 use self::{drag::*, grid::*, import::*, menu::*, ops::*, rename::*, render::*, state::*};
+pub use self::menu::file_rows;
 
 #[derive(Clone)]
 struct FileData {
@@ -978,8 +979,7 @@ fn create_surface(
     paint.set_vexpand(true);
     paint.set_focusable(true);
     window.set_child(Some(&paint));
-    let folder = glib::user_special_dir(glib::UserDirectory::Desktop)
-        .unwrap_or_else(|| glib::home_dir().join("Desktop"));
+    let folder = desktop_folder();
     let output = monitor
         .connector()
         .map(|c| c.to_string())
@@ -1629,7 +1629,10 @@ fn open(app: Option<&Rc<App>>, data: &FileData) {
         );
     }
 }
-fn show_files(path: &Path) {
+fn desktop_folder() -> PathBuf {
+    glib::user_special_dir(glib::UserDirectory::Desktop).unwrap_or_else(|| glib::home_dir().join("Desktop"))
+}
+pub fn show_files(path: &Path) {
     let argv: [&std::ffi::OsStr; 2] = ["digit-files".as_ref(), path.as_os_str()];
     if let Err(e) = gio::Subprocess::newv(&argv, gio::SubprocessFlags::NONE) {
         eprintln!("digit: open Files: {e}");

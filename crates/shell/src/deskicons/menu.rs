@@ -118,7 +118,7 @@ pub(super) fn menu(d: &Rc<RefCell<Desktop>>, on_icon: bool, x: f64, y: f64, widg
     // own surface leaves the keyboard with the window that had it.
     let had_keyboard = d.try_borrow().is_ok_and(|d| d.keyboard);
     release_keyboard();
-    let (app, monitor, folder, entries, files, clipboard) = {
+    let (app, monitor, entries) = {
         let Ok(state) = d.try_borrow() else { return };
         let Some(app) = state.app.upgrade() else {
             return;
@@ -126,8 +126,34 @@ pub(super) fn menu(d: &Rc<RefCell<Desktop>>, on_icon: bool, x: f64, y: f64, widg
         (
             app,
             state.monitor.clone(),
-            state.folder.clone(),
             menu_entries(on_icon, state.selected.len(), can_undo(), state.items.iter().any(|i| state.selected.contains(&i.data.name) && i.data.launcher && !i.data.trusted)),
+        )
+    };
+    let mut rows = rows(d, &app, entries, (x, y));
+    if let Some(name) = widget {
+        rows.insert(0, Row::Sep);
+        rows.insert(0, Row::item("Widget Settings", move || crate::deskcards::open_settings(name)).glyph("widgets"));
+    }
+    // The shared menu uses an Overlay surface with Exclusive keyboard mode and
+    // a Top-layer outside-click scrim: no popup grab from the Bottom desktop.
+    // However it closes, a desktop that had the keyboard takes it back: the selection stays,
+    // and Delete or Ctrl+V should still reach it. What a row opens next takes it again.
+    if had_keyboard {
+        let weak = Rc::downgrade(d);
+        popmenu::then(move || {
+            if let Some(d) = weak.upgrade() {
+                reclaim_keyboard(&d);
+            }
+        });
+    }
+    popmenu::show_desktop(&app, Some(monitor), x, y, rows);
+}
+/// The rows of `entries`, for the desktop `d`: what they make or paste lands at (`x`, `y`).
+fn rows(d: &Rc<RefCell<Desktop>>, app: &Rc<App>, entries: Vec<MenuAction>, (x, y): (f64, f64)) -> Vec<Row> {
+    let (folder, files, clipboard) = {
+        let Ok(state) = d.try_borrow() else { return Vec::new() };
+        (
+            state.folder.clone(),
             state
                 .items
                 .iter()
@@ -137,14 +163,14 @@ pub(super) fn menu(d: &Rc<RefCell<Desktop>>, on_icon: bool, x: f64, y: f64, widg
             state.paint.clone(),
         )
     };
-    let mut rows: Vec<Row> = entries
+    entries
         .into_iter()
         .map(|action| {
             if action == MenuAction::Separator {
                 return Row::Sep;
             }
             let weak = Rc::downgrade(d);
-            let app = Rc::downgrade(&app);
+            let app = Rc::downgrade(app);
             let folder = folder.clone();
             let files = files.clone();
             let paint = clipboard.clone();
@@ -299,24 +325,18 @@ pub(super) fn menu(d: &Rc<RefCell<Desktop>>, on_icon: bool, x: f64, y: f64, widg
                 row
             }
         })
-        .collect();
-    if let Some(name) = widget {
-        rows.insert(0, Row::Sep);
-        rows.insert(0, Row::item("Widget Settings", move || crate::deskcards::open_settings(name)).glyph("widgets"));
-    }
-    // The shared menu uses an Overlay surface with Exclusive keyboard mode and
-    // a Top-layer outside-click scrim: no popup grab from the Bottom desktop.
-    // However it closes, a desktop that had the keyboard takes it back: the selection stays,
-    // and Delete or Ctrl+V should still reach it. What a row opens next takes it again.
-    if had_keyboard {
-        let weak = Rc::downgrade(d);
-        popmenu::then(move || {
-            if let Some(d) = weak.upgrade() {
-                reclaim_keyboard(&d);
-            }
-        });
-    }
-    popmenu::show_desktop(&app, Some(monitor), x, y, rows);
+        .collect()
+}
+/// The menu bar's File menu for the desktop on `output`. Without desktop icons nothing that
+/// lands there would be seen, so only its folder is offered.
+pub fn file_rows(app: &Rc<App>, output: &str) -> Vec<Row> {
+    use MenuAction::*;
+    let all = surfaces();
+    let Some(d) = all.iter().find(|d| d.borrow().output == output).or(all.first()) else {
+        return vec![Row::item(OpenFolder.label(), || show_files(&desktop_folder()))];
+    };
+    // The menu bar's menus have no glyphs.
+    rows(d, app, vec![NewFolder, Paste, Separator, OpenFolder], screen_middle(d)).into_iter().map(|r| r.glyph("")).collect()
 }
 pub(super) fn folder_names() -> impl Iterator<Item = String> {
     (1..10000).map(|n| {

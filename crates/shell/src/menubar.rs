@@ -288,6 +288,47 @@ pub fn section(app: &Rc<App>, monitor: Option<gdk::Monitor>, x: f64, y: f64, ind
     popmenu::show(app, monitor, x, y, "", rows);
 }
 
+/// The desktop's menus, after the one under its name.
+pub const DESKTOP: [&str; 2] = ["File", "Go"];
+
+/// The menu under "Desktop", which stands in the app's place while no window shows.
+pub fn desktop_menu(app: &Rc<App>, monitor: Option<gdk::Monitor>, x: f64, y: f64) {
+    let a = app.clone();
+    let rows = vec![
+        Row::item("Change Wallpaper", move || crate::picker::toggle(&a)).hint(&kit::keybinds::shown("wallpaper").unwrap_or_default()),
+        Row::Sep,
+        Row::item("Desktop Settings…", || spawn(&["digit-settings", "desktop"])),
+        Row::item("Display Settings…", || spawn(&["digit-settings", "displays"])),
+    ];
+    popmenu::show(app, monitor, x, y, "", rows);
+}
+
+pub fn desktop_section(app: &Rc<App>, monitor: Option<gdk::Monitor>, output: &str, x: f64, y: f64, index: usize) {
+    let rows = match DESKTOP.get(index) {
+        Some(&"File") => crate::deskicons::file_rows(app, output),
+        Some(_) => go_rows(),
+        None => return,
+    };
+    popmenu::show(app, monitor, x, y, "", rows);
+}
+
+/// The user's folders, and Trash.
+fn go_rows() -> Vec<Row> {
+    use glib::UserDirectory as Dir;
+    let home = glib::home_dir();
+    let at = home.clone();
+    let mut rows = vec![Row::item("Home", move || crate::deskicons::show_files(&at))];
+    for (name, dir) in [("Desktop", Dir::Desktop), ("Documents", Dir::Documents), ("Downloads", Dir::Downloads), ("Pictures", Dir::Pictures), ("Music", Dir::Music), ("Videos", Dir::Videos)] {
+        // A folder that's turned off is set to the home folder.
+        if let Some(path) = glib::user_special_dir(dir).filter(|p| *p != home && p.is_dir()) {
+            rows.push(Row::item(name, move || crate::deskicons::show_files(&path)));
+        }
+    }
+    rows.push(Row::Sep);
+    rows.push(Row::item("Trash", || spawn(&["digit-files", "trash:///"])));
+    rows
+}
+
 pub fn window_menu(app: &Rc<App>, monitor: Option<gdk::Monitor>, x: f64, y: f64) {
     let Some((win, _, _)) = focused(app) else { return };
     let id = win.id;

@@ -852,6 +852,10 @@ impl App {
         }
         *self.spaces.borrow_mut() = spaces;
         self.changed();
+        // The menus are the desktop's while no window shows.
+        for n in self.notches.borrow().iter() {
+            n.redraw_strip();
+        }
         crate::dock::settle_all();
         crate::spaces::changed(self);
         crate::panel_corner::relayer(self);

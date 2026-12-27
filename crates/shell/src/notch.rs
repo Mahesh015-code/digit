@@ -681,11 +681,11 @@ impl Notch {
                     }
                     return;
                 }
-                let (app, below, monitor, origin) = {
+                let (app, below, monitor, origin, bare) = {
                     let v = v.borrow();
                     // The notch window is centred on its monitor: where its x = 0 lands.
                     let origin = (v.monitor.geometry().width() as f64 - v.window.width() as f64) / 2.0;
-                    (v.app.clone(), v.band(App::now()) + 5.0, Some(v.monitor.clone()), origin)
+                    (v.app.clone(), v.band(App::now()) + 5.0, Some(v.monitor.clone()), origin, v.bare().then(|| v.output.clone()))
                 };
                 let Some(left) = target.zone_x(zone) else { return };
                 target.hold(Some(zone));
@@ -699,6 +699,14 @@ impl Notch {
                 let later = match zone {
                     Zone::Logo => {
                         crate::menubar::system(&app, monitor, left, below);
+                        false
+                    }
+                    Zone::App if bare.is_some() => {
+                        crate::menubar::desktop_menu(&app, monitor, left, below);
+                        false
+                    }
+                    Zone::Menu(i) if let Some(output) = &bare => {
+                        crate::menubar::desktop_section(&app, monitor, output, left, below, i as usize);
                         false
                     }
                     Zone::App => crate::menubar::app_menu(&app, monitor, left, below),

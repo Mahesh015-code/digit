@@ -52,6 +52,8 @@ pub struct Look {
     pub hidden: bool,
     /// The shade under it lies on the wallpaper, and isn't drawn with it.
     pub shaded: bool,
+    /// No window shows on the screen: the menus are the desktop's.
+    pub bare: bool,
 }
 
 /// The workspace pill: which workspaces exist on this output (and whether they hold windows),
@@ -630,12 +632,15 @@ impl Strip {
             }
             x += pw;
         }
-        let focused = {
+        let bare = look.bare;
+        let focused = if bare {
+            Some((String::new(), false))
+        } else {
             let list = app.running.borrow();
             crate::compositor::front(&list).map(|r| (r.app_id.clone(), r.private))
         };
-        if let Some((id, private)) = focused.filter(|(i, _)| !i.is_empty() && app.app_menus()) {
-            let icon = if app.prefs.borrow().menubar_app_icon {
+        if let Some((id, private)) = focused.filter(|(i, _)| (bare || !i.is_empty()) && app.app_menus()) {
+            let icon = if !bare && app.prefs.borrow().menubar_app_icon {
                 if imp.icon.borrow().as_ref().is_none_or(|(k, _)| *k != id) {
                     *imp.icon.borrow_mut() = Some((id.clone(), draw::app_icon(&app.apps, &id, 18, scale)));
                 }
@@ -646,7 +651,7 @@ impl Strip {
             let icon_space = if icon.is_some() { 20.0 + 8.0 } else { 0.0 };
             // A window left out of screen sharing says so after the name.
             let eye_space = if private { 6.0 + ICON } else { 0.0 };
-            let name = app.apps.display_name(&id);
+            let name = if bare { "Desktop".to_string() } else { app.apps.display_name(&id) };
             let text_w = draw::width(self, cfg, &name, TEXT, Face::Text(650)).ceil().min(edge - x - 112.0 - icon_space - eye_space).max(0.0);
             if text_w > 8.0 {
                 let width = 2.0 * PAD + icon_space + text_w + eye_space;
@@ -661,11 +666,11 @@ impl Strip {
                 });
                 zones.push((Zone::App, (x, 0.0, width, reach)));
                 x += width;
-                let ww = draw::width(self, cfg, "Window", TEXT, Face::Text(450)).ceil() + 2.0 * PAD;
-                if imp.titles.borrow().0 != id {
+                let ww = if bare { 0.0 } else { draw::width(self, cfg, "Window", TEXT, Face::Text(450)).ceil() + 2.0 * PAD };
+                if !bare && imp.titles.borrow().0 != id {
                     *imp.titles.borrow_mut() = (id.clone(), crate::appmenu::titles(&id));
                 }
-                let titles = imp.titles.borrow().1.clone();
+                let titles = if bare { crate::menubar::DESKTOP.to_vec() } else { imp.titles.borrow().1.clone() };
                 for (i, title) in titles.iter().enumerate() {
                     let tw = draw::width(self, cfg, title, TEXT, Face::Text(450)).ceil() + 2.0 * PAD;
                     if x + tw + ww >= edge {
@@ -676,7 +681,7 @@ impl Strip {
                     zones.push((zone, (x, 0.0, tw, reach)));
                     x += tw;
                 }
-                if x + ww < edge {
+                if !bare && x + ww < edge {
                     pill(s, Zone::Win, x, ww, &|| draw::text(s, self, cfg, "Window", TEXT, Face::Text(450), ink_main, x + PAD, mid, ww - 2.0 * PAD + 1.0, pango::Alignment::Left));
                     zones.push((Zone::Win, (x, 0.0, ww, reach)));
                 }
