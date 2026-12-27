@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_BUILD_JOBS: "2"
+    steps:
+      - name: Install build and test dependencies
+        run: |
+          pacman -Syu --needed --noconfirm git rust gtk4 gtk4-layer-shell wayland pam \
+            desktop-file-utils lua niri jq dbus xorg-server-xvfb ttf-dejavu
+          useradd -m builder
+
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/cache@a7833574556fa59680c1b7cb190c1735db73ebf0 # v5.0.0
+        with:
+          path: /home/builder/.cargo/registry
+          key: cargo-arch-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-arch-${{ runner.arch }}-
+
+      - name: Check workspace
+        run: |
+          chown -R builder:builder "$GITHUB_WORKSPACE" /home/builder
+          runuser -u builder -- cargo check --locked --workspace --all-targets
+
+      - name: Test with a virtual display
+        env:
+          GDK_BACKEND: x11
+          GIO_USE_VFS: local
+        run: runuser -u builder -- dbus-run-session -- xvfb-run -a cargo test --locked --workspace
+
+      - name: Clippy
+        run: runuser -u builder -- cargo clippy --locked --workspace --all-targets -- --cap-lints warn
+
+      - name: Build release binaries
+        run: runuser -u builder -- make build
+
+      - name: Validate sessions, diagnostics and installation
+        run: runuser -u builder -- bash .github/scripts/check-install.sh

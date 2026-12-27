@@ -638,8 +638,16 @@ fn recording_page_tracks_optional_recorder_and_indexes_rows() {
     }
     for (title, expected) in [("What to record", "The focused screen"), ("Frame rate", "60 fps"), ("Quality", "Very high"), ("Codec", "Automatic (H.264)"), ("Keep the last", "1 minute")] {
         let row = rows.iter().find(|r| widgets(**r).iter().filter_map(|w| w.downcast_ref::<gtk::Label>()).any(|l| l.text() == title)).unwrap();
-        let pick = widgets(*row).into_iter().find_map(|w| w.downcast::<gtk::DropDown>().ok()).unwrap();
-        assert_eq!(pick.selected_item().unwrap().downcast::<gtk::StringObject>().unwrap().string(), expected);
+        // Low refresh rates leave few enough choices for a segmented control.
+        let controls = widgets(*row);
+        if let Some(pick) = controls.iter().find_map(|w| w.downcast_ref::<gtk::DropDown>()) {
+            assert_eq!(pick.selected_item().unwrap().downcast::<gtk::StringObject>().unwrap().string(), expected);
+        } else {
+            assert_eq!(title, "Frame rate");
+            let active: Vec<_> = controls.iter().filter_map(|w| w.downcast_ref::<gtk::ToggleButton>())
+                .filter(|b| b.is_active()).filter_map(|b| b.label()).collect();
+            assert_eq!(active, [expected]);
+        }
     }
     for (title, expected) in [("Show the pointer", true), ("System sound", true), ("Microphone", false)] {
         let row = rows.iter().find(|r| widgets(**r).iter().filter_map(|w| w.downcast_ref::<gtk::Label>()).any(|l| l.text() == title)).unwrap();
