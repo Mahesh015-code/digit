@@ -77,9 +77,9 @@ Edit `STATE` in the mock to model edge cases: the last workspace, an empty works
 ## 6. Install and restart
 
 ```
-.claude/skills/digit-engineering/scripts/restart-shell.sh                  # build + install digit, restart it
-.claude/skills/digit-engineering/scripts/restart-shell.sh settings files   # also digit-settings, digit-files
-NO_BUILD=1 .claude/skills/digit-engineering/scripts/restart-shell.sh       # install the existing build
+skills/digit-engineering/scripts/restart-shell.sh                  # build + install digit, restart it
+skills/digit-engineering/scripts/restart-shell.sh settings files   # also digit-settings, digit-files
+NO_BUILD=1 skills/digit-engineering/scripts/restart-shell.sh       # install the existing build
 ```
 It installs as `.new` and renames, so the running binary is never overwritten. It waits for the old shell to exit, starts the new one through the compositor and confirms with `digit msg status`. It only replaces binaries that already exist in `~/.local/bin`.
 

@@ -31,7 +31,7 @@ Add `--offline` when dependencies are cached. Avoid launching a second shell alo
 
 Use four-space indentation, `snake_case` for functions/modules, `PascalCase` for types, and `SCREAMING_SNAKE_CASE` for constants. Follow neighboring code's compact layout; avoid unrelated formatting. Use rustfmt for new modules and `cargo clippy --workspace --all-targets` for lint review.
 
-Read `.claude/skills/digit-design-principles/SKILL.md` before UI changes or reviews. Reuse existing components and palette roles, honor roundness/surface preferences, and keep UI strings short and English. Use system portal file choosers rather than substituting custom pickers.
+Read `skills/digit-design-principles/SKILL.md` before UI changes or reviews. Reuse existing components and palette roles, honor roundness/surface preferences, and keep UI strings short and English. Use system portal file choosers rather than substituting custom pickers.
 
 ## Testing Guidelines
 
