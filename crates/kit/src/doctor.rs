@@ -118,7 +118,7 @@ pub fn collect() -> Report {
         shell: if connected { "reachable" } else { "unreachable" },
         services: checks,
         tools: tools(&["digitctl", "digit-settings", "digit-files", "digit-snap", "digit-store", "slurp", "wtype", "playerctl"]),
-        optional: tools(&["openrgb", "flatpak", "kdeconnect-cli", "swaylock"]),
+        optional: tools(&["openrgb", "flatpak", "kdeconnect-cli"]),
     }
 }
 

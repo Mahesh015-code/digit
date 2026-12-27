@@ -12,6 +12,9 @@ use std::rc::Rc;
 use std::time::Duration;
 use kit::secret::wipe;
 
+mod process;
+pub use process::{run, status, watch};
+
 mod ffi {
     use gtk::glib::ffi::gboolean;
     use gtk::glib::gobject_ffi::GObject;
@@ -281,19 +284,19 @@ struct State {
     mode: Mode,
     faces: Vec<Sheet>,
     busy: bool,
-    locked: bool,
     clock: Option<glib::SourceId>,
 }
 
 thread_local! {
     static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
     static GENERATION: Cell<u64> = const { Cell::new(0) };
-    static FALLBACK: RefCell<Option<std::sync::Arc<std::sync::atomic::AtomicBool>>> = const { RefCell::new(None) };
+    static SLEEP_EPOCH: Cell<u64> = const { Cell::new(0) };
+    static SLEEPING: Cell<bool> = const { Cell::new(false) };
     static STYLED: Cell<bool> = const { Cell::new(false) };
 }
 
 pub fn active() -> bool {
-    STATE.with(|s| s.borrow().as_ref().is_some_and(|st| matches!(st.mode, Mode::Real(_))))
+    process::active() || STATE.with(|s| s.borrow().as_ref().is_some_and(|st| matches!(st.mode, Mode::Real(_))))
 }
 
 fn showing() -> bool {
@@ -350,49 +353,66 @@ async fn locked_hint(on: bool) {
 }
 
 pub fn confirmed() -> bool {
-    STATE.with(|s| s.borrow().as_ref().is_some_and(|st| matches!(st.mode, Mode::Real(_)) && st.locked))
-        || FALLBACK.with(|f| f.borrow().as_ref().is_some_and(|f| f.load(std::sync::atomic::Ordering::SeqCst)))
-}
-
-fn fallback() {
-    let started = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    FALLBACK.with(|f| *f.borrow_mut() = Some(started.clone()));
-    glib::spawn_future_local(async move {
-        let hooked = gio::spawn_blocking(|| crate::hooks::run("key", &["lock"])).await.unwrap_or(false);
-        started.store(hooked || swaylock(), std::sync::atomic::Ordering::SeqCst);
-    });
-}
-
-fn swaylock() -> bool {
-    let Ok(process) = gio::Subprocess::newv(&[std::ffi::OsStr::new("swaylock"), std::ffi::OsStr::new("-f")], gio::SubprocessFlags::NONE) else { return false };
-    glib::spawn_future_local(async move { let _ = process.wait_future().await; });
-    true
+    process::confirmed()
 }
 
 pub fn lock(app: &Rc<App>) -> bool {
-    if active() {
-        return true;
+    process::request(app)
+}
+
+/// A submitted lock request is not sufficient to release a sleep inhibitor.
+pub async fn ensure(app: &Rc<App>, timeout: Duration) -> bool {
+    if confirmed() { return true; }
+    let deadline = std::time::Instant::now() + timeout;
+    while process::revealing() && !process::worker() && std::time::Instant::now() < deadline {
+        glib::timeout_future(Duration::from_millis(20)).await;
     }
-    let preview = STATE.with(|s| s.borrow().as_ref().map(|st| st.generation));
-    if let Some(generation) = preview {
-        finish(generation);
+    if !lock(app) { return false; }
+    while process::pending() && std::time::Instant::now() < deadline {
+        glib::timeout_future(Duration::from_millis(20)).await;
     }
-    if !supported() {
-        fallback();
-        return false;
-    }
-    FALLBACK.with(|f| f.borrow_mut().take());
+    confirmed()
+}
+
+fn cancel_preview() {
+    let preview = STATE.with_borrow(|s| s.as_ref().filter(|st| matches!(st.mode, Mode::Preview)).map(|st| st.generation));
+    if let Some(generation) = preview { finish(generation); }
+}
+
+fn prepare_scene(app: &Rc<App>) {
+    crate::load_palette(app);
+    let weak = Rc::downgrade(app);
+    glib::spawn_future_local(async move {
+        let scene = gio::spawn_blocking(|| {
+            let snapshot = crate::ipc::send_timeout(&["lock-scene".into()], Duration::from_millis(250)).ok()
+                .and_then(|s| serde_json::from_str::<crate::wallpaper::LockScene>(&s).ok());
+            let spaces = crate::compositor::space_list(&[]);
+            (snapshot, spaces)
+        }).await;
+        let (Some(app), Ok((snapshot, spaces))) = (weak.upgrade(), scene) else { return };
+        *app.spaces.borrow_mut() = spaces;
+        if !app.cfg.wallpaper { return; }
+        app.wallpapers.prepare_lock(snapshot, &app);
+        let display = gdk::Display::default().unwrap();
+        let weak = Rc::downgrade(&app);
+        display.monitors().connect_items_changed(move |_, _, _, _| {
+            if let Some(app) = weak.upgrade() { app.wallpapers.place_lock(); }
+        });
+    });
+}
+
+fn acquire(app: &Rc<App>) -> bool {
     style(app);
     // SAFETY: takes nothing and returns a new object, or null, which is checked below.
     let ptr = unsafe { ffi::gtk_session_lock_instance_new() };
     if ptr.is_null() {
-        fallback();
+        process::end(false);
         return false;
     }
     // SAFETY: `ptr` is the non-null new object above, whose one reference this takes over.
     let instance: glib::Object = unsafe { glib::Object::from_glib_full(ptr) };
     let generation = next_generation();
-    STATE.with(|s| *s.borrow_mut() = Some(State { generation, app: Rc::downgrade(app), mode: Mode::Real(instance.clone()), faces: Vec::new(), busy: false, locked: false, clock: None }));
+    STATE.with(|s| *s.borrow_mut() = Some(State { generation, app: Rc::downgrade(app), mode: Mode::Real(instance.clone()), faces: Vec::new(), busy: false, clock: None }));
     let a = app.clone();
     instance.connect_local("monitor", false, move |args| {
         if !current(generation) { return None; }
@@ -426,29 +446,27 @@ pub fn lock(app: &Rc<App>) -> bool {
                 st.faces.push(face);
             }
         });
+        // Let GTK finish enumerating outputs before choosing a fallback primary.
+        if !main {
+            glib::idle_add_local_once(move || {
+                if current(generation) && main_face().is_none() {
+                    let first = STATE.with_borrow(|s| s.as_ref()?.faces.first().cloned());
+                    if let Some(face) = first { promote(&face); }
+                }
+            });
+        }
         None
     });
     instance.connect_local("locked", false, move |_| {
         if !current(generation) { return None; }
-        STATE.with(|s| {
-            if let Some(st) = s.borrow_mut().as_mut() {
-                st.locked = true;
-            }
-        });
-        crate::desk::hide();
+        process::publish(process::Phase::Locked);
         glib::spawn_future_local(locked_hint(true));
         None
     });
     instance.connect_local("failed", false, move |_| {
         if !current(generation) { return None; }
-        let was = STATE.with(|s| s.borrow_mut().take());
-        if let Some(st) = was {
-            if let Some(id) = st.clock {
-                id.remove();
-            }
-        }
-        crate::desk::show();
-        glib::idle_add_local_once(fallback);
+        // The native library still accesses the instance after this signal.
+        process::end(false);
         None
     });
     instance.connect_local("unlocked", false, move |_| {
@@ -458,24 +476,22 @@ pub fn lock(app: &Rc<App>) -> bool {
     start_clock();
     // SAFETY: `ptr` is the live instance, kept alive by `instance` in STATE.
     let ok = unsafe { ffi::gtk_session_lock_instance_lock(ptr) } != 0;
-    if !ok && current(generation) && !STATE.with(|s| s.borrow().as_ref().is_some_and(|st| st.locked)) {
+    if !ok && current(generation) && !confirmed() {
         let was = STATE.with(|s| s.borrow_mut().take());
-        if let Some(st) = was {
-            if let Some(id) = st.clock { id.remove(); }
-        }
-        fallback();
+        if let Some(id) = was.and_then(|st| st.clock) { id.remove(); }
+        process::end(false);
         return false;
     }
     true
 }
 
 pub fn preview(app: &Rc<App>, output: Option<&str>) {
-    if showing() {
+    if active() || showing() {
         return;
     }
     style(app);
     let generation = next_generation();
-    STATE.with(|s| *s.borrow_mut() = Some(State { generation, app: Rc::downgrade(app), mode: Mode::Preview, faces: Vec::new(), busy: false, locked: true, clock: None }));
+    STATE.with(|s| *s.borrow_mut() = Some(State { generation, app: Rc::downgrade(app), mode: Mode::Preview, faces: Vec::new(), busy: false, clock: None }));
     for m in kit::screens::all() {
         if output.is_some_and(|o| m.connector().as_deref() != Some(o)) {
             continue;
@@ -525,16 +541,16 @@ fn finish(generation: u64) {
         id.remove();
     }
     crate::desk::show();
-    // Unlocked: the system's readings, paused while locked, go on at once.
-    if let Some(app) = st.app.upgrade() {
-        crate::sysmon::wake(&app);
-    }
+
     if matches!(st.mode, Mode::Preview) {
+        if let Some(app) = st.app.upgrade() { crate::sysmon::wake(&app); }
         for f in st.faces {
             f.window.destroy();
         }
     } else {
-        glib::spawn_future_local(locked_hint(false));
+        // GTK emits unlocked before sending unlock_and_destroy. Leave the
+        // callback first so the Wayland round trip finishes before we exit.
+        glib::idle_add_local_once(|| process::end(true));
     }
 }
 
@@ -561,12 +577,13 @@ fn reveal(generation: u64) {
     };
     let go: Rc<Cell<Option<i64>>> = Rc::default();
     let ready = RefCell::new(Vec::new());
+    if process::worker() { process::publish(process::Phase::Revealing); }
     each(|f| {
         // A screen with windows waits as it is.
         if busy(&app, &f.monitor) {
             return;
         }
-        ready.borrow_mut().push(settle(&app, &f.monitor, go.clone(), f.main.get()));
+        if !process::worker() { ready.borrow_mut().push(settle(&app, &f.monitor, go.clone(), f.main.get())); }
         f.reveal.set(Some(i64::MAX));
         f.paint.queue_draw();
         let (column, actions, reveal) = (f.column.clone(), f.actions.clone(), f.reveal.clone());
@@ -684,8 +701,17 @@ fn shake(column: &gtk::Box) {
     });
 }
 
+pub(crate) fn is_worker() -> bool { process::worker() }
+
+pub(crate) fn sleep_changed(going: bool) {
+    SLEEPING.set(going);
+    SLEEP_EPOCH.set(SLEEP_EPOCH.get().wrapping_add(1));
+    each(|f| f.entry.set_text(""));
+}
+
 fn submit(entry: &gtk::PasswordEntry, generation: u64) {
-    if !current(generation) { return; }
+    if !current(generation) || SLEEPING.get() || (process::worker() && !confirmed()) { return; }
+    let epoch = SLEEP_EPOCH.get();
     let busy = STATE.with(|s| s.borrow().as_ref().is_none_or(|st| st.busy));
     if busy {
         return;
@@ -711,7 +737,8 @@ fn submit(entry: &gtk::PasswordEntry, generation: u64) {
     glib::spawn_future_local(async move {
         let ok = verify(bytes).await;
         if !current(generation) { return; }
-        if ok == Some(true) {
+        let interrupted = epoch != SLEEP_EPOCH.get();
+        if !interrupted && ok == Some(true) {
             each(|f| f.status.set_text(""));
             reveal(generation);
             return;
@@ -723,6 +750,10 @@ fn submit(entry: &gtk::PasswordEntry, generation: u64) {
         });
         each(|f| {
             f.entry.set_sensitive(true);
+            if interrupted {
+                f.status.set_text("");
+                return;
+            }
             f.status.add_css_class("error");
             f.status.set_text(if ok.is_none() { "Authentication timed out" } else { "Incorrect password" });
             shake(&f.column);
@@ -763,7 +794,8 @@ fn build(app: &Rc<App>, monitor: &gdk::Monitor, preview: bool, generation: u64, 
     // With effects on, the wallpaper's soft copy that this screen shows, the one the app grid
     // lies on too (see `Wallpapers::blurred`); with them off, the sharp wallpaper as it is.
     let effects_off = kit::effects::reduced();
-    let source = if effects_off { app.wallpapers.texture(&output) } else { app.wallpapers.blurred(&output) };
+    let source = RefCell::new(None);
+    let wallpaper_start = Cell::new(None);
     let start = glib::monotonic_time();
     let paint = Paint::new(-1, -1);
     paint.set_hexpand(true);
@@ -788,8 +820,21 @@ fn build(app: &Rc<App>, monitor: &gdk::Monitor, preview: bool, generation: u64, 
             let now = p.frame_clock().map(|c| c.frame_time()).unwrap_or_else(glib::monotonic_time);
             let fade = if kit::motion::reduced() { 1.0 } else { ((now - start) as f64 / 380_000.0).clamp(0.0, 1.0) };
             let fade = fade * fade * (3.0 - 2.0 * fade);
+            let mut source = source.borrow_mut();
+            if source.is_none() && let Some(app) = a.upgrade() {
+                *source = if effects_off { app.wallpapers.texture(&output) } else { app.wallpapers.blurred(&output) };
+            }
             if let Some(t) = source.as_ref() {
-                s.push_opacity(fade);
+                // A standalone owner may finish decoding after the first frame.
+                // Keep the same fade without delaying the prompt or the lock.
+                if wallpaper_start.get().is_none() && !kit::motion::reduced() && !preview {
+                    wallpaper_start.set(Some(now));
+                    p.add_tick_callback(move |p, frame| {
+                        p.queue_draw();
+                        if frame.frame_time() - now >= 380_000 { glib::ControlFlow::Break } else { glib::ControlFlow::Continue }
+                    });
+                }
+                s.push_opacity(wallpaper_start.get().map_or(fade, |at| smooth(part(at, now, 380))));
                 s.append_texture(t, &full);
                 s.pop();
             }
@@ -1010,7 +1055,7 @@ mod tests {
 
     fn state(mode: Mode) -> u64 {
         let generation = next_generation();
-        STATE.with(|s| *s.borrow_mut() = Some(State { generation, app: std::rc::Weak::new(), mode, faces: Vec::new(), busy: false, locked: false, clock: None }));
+        STATE.with(|s| *s.borrow_mut() = Some(State { generation, app: std::rc::Weak::new(), mode, faces: Vec::new(), busy: false, clock: None }));
         generation
     }
 
@@ -1023,12 +1068,23 @@ mod tests {
         let real = state(Mode::Real(glib::Object::new()));
         assert!(active());
         assert!(!confirmed());
-        STATE.with(|s| s.borrow_mut().as_mut().unwrap().locked = true);
+        process::publish(process::Phase::Locked);
         assert!(confirmed());
         assert!(!current(preview));
         finish(preview);
         assert!(current(real));
         STATE.with(|s| s.borrow_mut().take());
+        process::publish(process::Phase::Idle);
+    }
+
+    #[test]
+    fn authentication_is_stale_after_sleep_even_on_resume() {
+        let epoch = SLEEP_EPOCH.get();
+        sleep_changed(true);
+        assert!(SLEEPING.get());
+        sleep_changed(false);
+        assert!(!SLEEPING.get());
+        assert_ne!(epoch, SLEEP_EPOCH.get());
     }
 
     #[test]

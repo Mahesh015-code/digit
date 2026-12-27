@@ -117,6 +117,15 @@ A blank screen after a lock or resume can still mean the session is locked.
 Check the keyboard layout and Caps Lock if the password prompt responds.
 Never paste your password into a terminal command or issue.
 
+If the shell is running, `digit msg status` reports `lock_state`. Wait for
+`locked` before leaving the machine. A request can still be `starting`.
+A `failed` result means the shell could not confirm the lock or lost its
+connection to the locker. The compositor may still be holding the lock.
+
+Restarting the shell reconnects to a running locker. If the locker dies
+while locked, the shell tries to start a replacement on niri. On Hyprland,
+Digit leaves the compositor's session lock recovery settings unchanged.
+
 If the prompt has stopped responding, switch to a text console (for example,
 Ctrl+Alt+F3) and log in as your user. Use `loginctl list-sessions` to identify
 your graphical session. Check the shell log and your compositor's recovery

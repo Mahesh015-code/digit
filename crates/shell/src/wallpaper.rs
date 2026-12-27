@@ -682,8 +682,19 @@ impl DecodeQueue {
     }
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct LockScene {
+    image: String,
+    mode: Option<String>,
+    lyrics: HashSet<String>,
+    hidden: Vec<String>,
+    weather: Option<crate::weather::Weather>,
+    accent: String,
+}
+
 #[derive(Default)]
 pub struct Wallpapers {
+    offscreen: Cell<bool>,
     accent: Cell<Option<Rgb>>,
     lyrics: RefCell<HashSet<String>>,
     screens: RefCell<Vec<Rc<Screen>>>,
@@ -697,6 +708,41 @@ pub struct Wallpapers {
 }
 
 impl Wallpapers {
+    pub fn lock_scene(&self, app: &crate::app::App) -> LockScene {
+        let hidden = self.monitors().into_iter().map(|m| m.output).filter(|o| crate::alone::away(o)).collect();
+        LockScene {
+            image: self.shown(), mode: self.mode.borrow().clone(), lyrics: self.lyrics.borrow().clone(),
+            hidden, weather: app.weather.borrow().clone(), accent: app.prefs.borrow().ui_accent.clone(),
+        }
+    }
+
+    // Decode with the same layout, crop, blur and Still overrides, without mapping
+    // a second set of desktop surfaces in the locker.
+    pub fn prepare_lock(self: &Rc<Self>, snapshot: Option<LockScene>, app: &crate::app::App) {
+        let cfg = &app.cfg;
+        self.offscreen.set(true);
+        if let Some(scene) = snapshot {
+            app.weather.replace(scene.weather);
+            for output in scene.hidden { crate::alone::follow(&output, true, false); }
+            self.set_accent(&scene.accent);
+            self.shown.replace(scene.image);
+            self.mode.replace(scene.mode);
+            self.lyrics.replace(scene.lyrics);
+        } else if let Some(image) = current().or_else(found)
+            .or_else(|| cfg.wallpapers.values().find(|p| std::path::Path::new(p).is_file()).cloned()).or_else(bundled) {
+            self.shown.replace(image);
+        }
+        self.place_lock();
+    }
+
+    pub fn place_lock(self: &Rc<Self>) {
+        let walls = self.clone();
+        glib::spawn_future_local(async move {
+            let positions = gio::spawn_blocking(kit::wm::outputs).await.unwrap_or_default();
+            walls.place_at(&kit::screens::all(), &positions);
+        });
+    }
+
     fn screens(&self) -> Vec<Rc<Screen>> { self.screens.borrow().clone() }
 
     pub fn monitors(&self) -> Vec<Monitor> {
@@ -742,11 +788,11 @@ impl Wallpapers {
             let layers = gtk::Overlay::new();
             layers.set_child(Some(&canvas));
             window.set_child(Some(&layers));
-            secret::listen(self, &window, &meta.output);
+            if !self.offscreen.get() { secret::listen(self, &window, &meta.output); }
             // Seed a hotplugged surface immediately; the correct region replaces it after decode.
             let seed = old.iter().find_map(|s| s.canvas.imp().scene.borrow().new.clone());
             if let Some(frame) = seed { canvas.show(frame); }
-            window.present();
+            if !self.offscreen.get() { window.present(); }
             next.push(Rc::new(Screen { monitor: RefCell::new(meta), window, layers, canvas }));
             changed = true;
         }
@@ -1043,7 +1089,9 @@ impl Wallpapers {
                     let before = screen.canvas.imp().scene.borrow().new.clone();
                     if before.as_ref().is_some_and(|f| f.path == frame.path && f.hide_logo == frame.hide_logo && f.accent == frame.accent && f.region == frame.region && f.span_size == frame.span_size && f.focus == frame.focus && f.texture.width() == frame.texture.width() && f.texture.height() == frame.texture.height()) { continue; }
                     let geometry_changed = before.as_ref().is_some_and(|f| f.path == frame.path && (f.region != frame.region || f.span_size != frame.span_size || f.focus != frame.focus));
-                    if before.as_ref().is_some_and(|old| frame.repaint_of(old)) {
+                    if this.offscreen.get() {
+                        screen.canvas.imp().scene.replace(Scene { new: Some(frame), ..Scene::default() });
+                    } else if before.as_ref().is_some_and(|old| frame.repaint_of(old)) {
                         screen.canvas.swap(frame, 260, Transition::Fade);
                     } else if let Some(ms) = fade.or(geometry_changed.then_some(420)) {
                         screen.canvas.swap(frame, ms, Transition::Blend);
@@ -1052,7 +1100,7 @@ impl Wallpapers {
                     }
                 }
             }
-            this.background_focus();
+            if this.offscreen.get() { crate::lock::appearance_changed(); } else { this.background_focus(); }
             let ready = this.ready.borrow_mut().take();
             if let Some(ready) = ready { glib::timeout_add_local_once(std::time::Duration::from_millis(150), ready); }
         });

@@ -392,7 +392,6 @@ impl App {
     pub fn set_roles(&self, roles: Roles) {
         let frosted = self.blur.as_ref().is_some_and(|b| b.able()) && !kit::effects::reduced();
         self.roles.set(roles);
-        crate::rgb::accent_changed();
         let (surface, ui_accent, wide) = {
             let p = self.prefs.borrow();
             (p.surface.clone(), p.ui_accent.clone(), p.wide(&self.cfg))
@@ -403,6 +402,13 @@ impl App {
         self.palette_from.set(shown);
         self.palette_since.set(now);
         self.palette.set(next);
+        // Only the shell owns panels and desktop services. The separate locker
+        // needs the colors but must never walk layer-shell surfaces.
+        if crate::lock::is_worker() {
+            crate::lock::appearance_changed();
+            return;
+        }
+        crate::rgb::accent_changed();
         if let Some(launcher) = self.launcher.borrow().as_ref() {
             launcher.refresh_palette();
         }

@@ -388,7 +388,7 @@ fn running_list(windows: &[kit::wm::Win]) -> Vec<Running> {
     list
 }
 
-fn space_list(windows: &[kit::wm::Win]) -> Vec<Space> {
+pub(crate) fn space_list(windows: &[kit::wm::Win]) -> Vec<Space> {
     let has = |id: u64, is: fn(&kit::wm::Win) -> bool| windows.iter().any(|w| w.space == id && is(w));
     kit::wm::workspaces().into_iter().map(|w| Space { tiled: has(w.id, |w| !w.floating), full: has(w.id, |w| w.fullscreen), id: w.id, idx: w.idx, output: w.output, active: w.active, focused: w.focused, filled: w.filled, covered: w.covered }).collect()
 }

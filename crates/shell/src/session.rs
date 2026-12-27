@@ -36,10 +36,23 @@ impl Act {
     }
 }
 
-async fn logind(method: &'static str) {
+async fn logind(method: &'static str, interactive: bool, require_lock: bool) {
     let Ok(conn) = crate::bus::system().await else { return };
     let Ok(m) = zbus::Proxy::new_owned(conn, "org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager").await else { return };
-    let _ = m.call_method(method, &(true,)).await;
+    if require_lock && !crate::lock::confirmed() { return; }
+    let _ = m.call_method(method, &(interactive,)).await;
+}
+
+pub fn sleep(app: &Rc<App>, interactive: bool) {
+    let app = app.clone();
+    glib::spawn_future_local(async move {
+        let required = app.prefs.borrow().lock_on_sleep;
+        if required && !crate::lock::ensure(&app, std::time::Duration::from_secs(7)).await {
+            app.request(crate::app::Peek::Note { text: "Sleep cancelled. Screen lock unavailable".into() });
+            return;
+        }
+        logind("Suspend", interactive, required).await;
+    });
 }
 
 pub fn run(app: &Rc<App>, act: Act) {
@@ -48,13 +61,13 @@ pub fn run(app: &Rc<App>, act: Act) {
             crate::lock::lock(app);
         }
         Act::Sleep => {
-            glib::spawn_future_local(logind("Suspend"));
+            sleep(app, true);
         }
         Act::Restart => {
-            glib::spawn_future_local(logind("Reboot"));
+            glib::spawn_future_local(logind("Reboot", true, false));
         }
         Act::PowerOff => {
-            glib::spawn_future_local(logind("PowerOff"));
+            glib::spawn_future_local(logind("PowerOff", true, false));
         }
         Act::LogOut => {
             glib::spawn_future_local(async {

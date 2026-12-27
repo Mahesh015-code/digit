@@ -13,8 +13,13 @@ pub fn socket() -> PathBuf {
 const REPLY_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 
 pub fn send(words: &[String]) -> Result<String, String> {
+    send_timeout(words, REPLY_WAIT)
+}
+
+pub fn send_timeout(words: &[String], timeout: std::time::Duration) -> Result<String, String> {
     let mut stream = UnixStream::connect(socket()).map_err(|_| "digit is not running".to_string())?;
-    stream.set_read_timeout(Some(REPLY_WAIT)).map_err(|e| e.to_string())?;
+    stream.set_write_timeout(Some(timeout)).map_err(|e| e.to_string())?;
+    stream.set_read_timeout(Some(timeout)).map_err(|e| e.to_string())?;
     writeln!(stream, "{}", serde_json::to_string(words).unwrap_or_default()).map_err(|e| e.to_string())?;
     let mut reply = String::new();
     BufReader::new(stream).read_line(&mut reply).map_err(|e| match e.kind() {
@@ -140,6 +145,7 @@ async fn handle(app: &Rc<App>, words: &[String]) -> String {
             let name = words.get(1).map(String::as_str).unwrap_or("");
             if crate::layouts::apply_named(app, name) { "ok".into() } else { format!("layouts: {}", crate::layouts::names().join(" | ")) }
         }
+        "lock-scene" => serde_json::to_string(&app.wallpapers.lock_scene(app)).unwrap_or_default(),
         "lock" => match words.get(1).map(String::as_str) {
             Some("preview") => {
                 crate::lock::preview(app, words.get(2).map(String::as_str));
@@ -266,7 +272,7 @@ async fn handle(app: &Rc<App>, words: &[String]) -> String {
                     "ok".into()
                 }
                 "lock" => {
-                    if crate::lock::lock(app) { "ok".into() } else { "unhandled".into() }
+                    if crate::lock::lock(app) { "ok".into() } else { "lock failed".into() }
                 }
                 "session" => {
                     crate::session::toggle(app);
@@ -445,7 +451,8 @@ async fn handle(app: &Rc<App>, words: &[String]) -> String {
                 "microphone": lights.mic,
                 "camera": lights.camera,
                 "screen_sharing": lights.screen > 0,
-                "locked": crate::lock::active(),
+                "locked": crate::lock::confirmed(),
+                "lock_state": crate::lock::status(),
                 "compositor": kit::wm::name(),
                 "recorder": crate::gsr::describe(),
             })

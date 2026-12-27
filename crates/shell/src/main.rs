@@ -124,6 +124,7 @@ fn main() {
                 std::process::exit(1);
             }
         },
+        Some("lock") if args.len() == 1 => run_lock(),
         Some("release") => {
             hooks::run("stop", &[]);
         }
@@ -133,7 +134,7 @@ fn main() {
         Some("auth") => auth::helper(),
         None => run(),
         Some(other) => {
-            eprintln!("digit: unknown command {other}\nusage: digit [--version | doctor [--json] | release | key ACTION | theme [--scheme NAME] [IMAGE] | wallpaper IMAGE | msg open|close|toggle|note <words>]");
+            eprintln!("digit: unknown command {other}\nusage: digit [--version | doctor [--json] | lock | release | key ACTION | theme [--scheme NAME] [IMAGE] | wallpaper IMAGE | msg open|close|toggle|note <words>]");
             std::process::exit(2);
         }
     }
@@ -405,6 +406,7 @@ fn run() {
             eprintln!("digit: {e}");
         }
     });
+    lock::watch(&app);
     idle::start(&app);
     network::start(&app);
     brightness::watch_keyboard();
@@ -661,11 +663,19 @@ fn watch_config(app: &Rc<App>, refresh_devices: async_channel::Sender<()>) {
     app.kept.borrow_mut().push(monitor.upcast());
 }
 
+fn run_lock() {
+    if let Err(e) = lock::run() {
+        eprintln!("digit lock: {e}");
+        std::process::exit(1);
+    }
+}
+
 fn key_cli(args: &[String]) {
     let action = args.first().cloned().unwrap_or_default();
     if ipc::running() && ipc::send(&["key".to_string(), action.clone()]).is_ok_and(|r| r == "ok") {
         return;
     }
+    if action == "lock" { return run_lock(); }
     if audio::Ask::parse(&action).is_some_and(audio::once) {
         return;
     }

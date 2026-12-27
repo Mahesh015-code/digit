@@ -52,6 +52,8 @@ thread_local! {
 }
 
 pub fn start(app: &Rc<App>) {
+    // logind does not depend on ext-idle-notify or the presence of a seat.
+    sleep_watch(Rc::downgrade(app));
     // A connection of its own. On GTK's, GTK reads the socket and nothing wakes anyone for
     // events left in a queue of ours, so it had to be polled; this one's socket wakes the main
     // loop exactly when the compositor reports idle or activity.
@@ -68,7 +70,6 @@ pub fn start(app: &Rc<App>) {
         let Some(app) = weak.upgrade() else { return glib::ControlFlow::Break };
         if pump(&app) { glib::ControlFlow::Continue } else { glib::ControlFlow::Break }
     });
-    sleep_watch(Rc::downgrade(app));
 }
 
 /// Nobody is at the computer: it has sat idle a couple of minutes, or it is locked.
@@ -188,11 +189,7 @@ fn act(app: &Rc<App>, step: Step, idled: bool) {
         }
         (Step::Sleep, true) => {
             dim(false);
-            glib::spawn_future_local(async {
-                let Ok(conn) = crate::bus::system().await else { return };
-                let Ok(m) = zbus::Proxy::new_owned(conn, "org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager").await else { return };
-                let _ = m.call_method("Suspend", &(false,)).await;
-            });
+            crate::session::sleep(app, false);
         }
         (Step::Away, idled) => {
             AWAY_NOW.with(|a| a.set(idled));
@@ -281,58 +278,83 @@ async fn inhibit(conn: &zbus::Connection) -> Option<zbus::OwnedFd> {
     m.call::<_, _, zbus::OwnedFd>("Inhibit", &("sleep", "Digit", "Lock the screen before sleep", "delay")).await.ok()
 }
 
-fn sleep_watch(weak: Weak<App>) {
+pub(crate) fn sleep_watch(weak: Weak<App>) {
     glib::spawn_future_local(async move {
-        let Ok(conn) = crate::bus::system().await else { return };
-        let mut held = inhibit(&conn).await;
-        let Ok(rule) = zbus::MatchRule::builder().msg_type(zbus::message::Type::Signal).sender("org.freedesktop.login1").build() else { return };
-        let Ok(stream) = zbus::MessageStream::for_match_rule(rule, &conn, std::num::NonZeroUsize::new(16)).await else { return };
-        let stream = kit::signals::drained(stream);
-        let ours: Option<String> = match zbus::Proxy::new_owned(conn.clone(), "org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager").await {
-            Ok(m) => m.call::<_, _, zbus::OwnedObjectPath>("GetSession", &("auto",)).await.ok().map(|p| p.to_string()),
-            Err(_) => None,
-        };
-        while let Ok(msg) = stream.recv().await {
-            let Ok(msg) = msg else { continue };
-            let header = msg.header();
-            let member = header.member().map(|m| m.to_string()).unwrap_or_default();
-            let path = header.path().map(|p| p.to_string()).unwrap_or_default();
-            let Some(app) = weak.upgrade() else { break };
-            match member.as_str() {
-                "PrepareForSleep" => {
-                    let Ok(going) = msg.body().deserialize::<bool>() else { continue };
-                    if going {
-                        crate::brightness::keep_keyboard().await;
-                        if app.prefs.borrow().lock_on_sleep {
-                            crate::lock::lock(&app);
-                            let deadline = std::time::Instant::now() + Duration::from_secs(3);
-                            while !crate::lock::confirmed() && std::time::Instant::now() < deadline {
-                                glib::timeout_future(Duration::from_millis(25)).await;
-                            }
-                        }
-                        held = None;
-                    } else {
-                        // Firmware often turns the keyboard light off as the computer wakes,
-                        // sometimes a moment after.
-                        glib::spawn_future_local(async {
-                            for wait in [700, 2500] {
-                                glib::timeout_future(Duration::from_millis(wait)).await;
-                                crate::brightness::restore_keyboard(true).await;
-                            }
-                        });
-                        if held.is_none() {
-                            held = inhibit(&conn).await;
-                        }
-                    }
-                }
-                "Lock" if ours.as_deref().is_some_and(|o| o == path) => {
-                    crate::lock::lock(&app);
-                }
-                _ => {}
+        while weak.strong_count() != 0 {
+            listen_for_sleep(&weak).await;
+            glib::timeout_future(Duration::from_secs(5)).await;
+        }
+    });
+}
+
+async fn listen_for_sleep(weak: &Weak<App>) {
+    let Ok(conn) = crate::bus::system().await else { return };
+
+    let Ok(rule) = zbus::MatchRule::builder().msg_type(zbus::message::Type::Signal).sender("org.freedesktop.login1").build() else { return };
+    let Ok(stream) = zbus::MessageStream::for_match_rule(rule, &conn, std::num::NonZeroUsize::new(16)).await else { return };
+    let stream = kit::signals::drained(stream);
+    // The standalone locker only invalidates in-flight authentication here.
+    // The shell owns the delay inhibitor and the decision to start locking.
+    if crate::lock::is_worker() {
+        while let Ok(Ok(msg)) = stream.recv().await {
+            if msg.header().member().is_some_and(|m| m.as_str() == "PrepareForSleep")
+                && let Ok(going) = msg.body().deserialize::<bool>() {
+                crate::lock::sleep_changed(going);
             }
         }
-        drop(held);
-    });
+        return;
+    }
+    let mut held = inhibit(&conn).await;
+    if held.is_none() { eprintln!("digit: no logind sleep delay inhibitor"); }
+    let ours: Option<String> = match zbus::Proxy::new_owned(conn.clone(), "org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager").await {
+        Ok(m) => m.call::<_, _, zbus::OwnedObjectPath>("GetSession", &("auto",)).await.ok().map(|p| p.to_string()),
+        Err(_) => None,
+    };
+    let mut retry_on_resume = false;
+    while let Ok(msg) = stream.recv().await {
+        let Ok(msg) = msg else { continue };
+        let header = msg.header();
+        let member = header.member().map(|m| m.to_string()).unwrap_or_default();
+        let path = header.path().map(|p| p.to_string()).unwrap_or_default();
+        let Some(app) = weak.upgrade() else { break };
+        match member.as_str() {
+            "PrepareForSleep" => {
+                let Ok(going) = msg.body().deserialize::<bool>() else { continue };
+                if going {
+                    let lock = app.prefs.borrow().lock_on_sleep;
+                    let keyboard = glib::future_with_timeout(Duration::from_millis(500), crate::brightness::keep_keyboard());
+                    // External suspend can only be delayed. Start locking immediately,
+                    // in parallel with saving the keyboard light.
+                    let (_, safe) = futures_util::join!(keyboard, async {
+                        !lock || crate::lock::ensure(&app, Duration::from_secs(5)).await
+                    });
+                    retry_on_resume = !safe;
+                    if !safe { eprintln!("digit: sleep requested without a confirmed lock"); }
+                    held = None;
+                } else {
+                    if retry_on_resume && !crate::lock::confirmed() {
+                        crate::lock::lock(&app);
+                    }
+                    retry_on_resume = false;
+                    // Firmware often turns the keyboard light off as the computer wakes,
+                    // sometimes a moment after.
+                    glib::spawn_future_local(async {
+                        for wait in [700, 2500] {
+                            glib::timeout_future(Duration::from_millis(wait)).await;
+                            crate::brightness::restore_keyboard(true).await;
+                        }
+                    });
+                    if held.is_none() {
+                        held = inhibit(&conn).await;
+                    }
+                }
+            }
+            "Lock" if ours.as_deref().is_some_and(|o| o == path) => {
+                crate::lock::lock(&app);
+            }
+            _ => {}
+        }
+    }
 }
 
 impl Dispatch<WlRegistry, GlobalListContents> for Events {

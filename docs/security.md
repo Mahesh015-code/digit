@@ -50,15 +50,21 @@ in those sessions too. Reconnect the receiver after disabling.
 
 ## Lock screen
 
-- The lock uses the Wayland session-lock protocol: the compositor shows nothing else and
-  keeps the session locked even if Digit crashes.
-- Your password is checked by PAM in a separate short-lived process (`digit auth`). The
-  shell sends the password over a pipe and wipes its copy right away; the helper wipes
-  its own and exits. The helper is marked non-dumpable, so other processes can't read
-  its memory. A check that takes longer than 30 seconds is cancelled.
-- PAM uses the `digit` service in `/etc/pam.d`, then `swaylock`'s, then `login`'s.
-- Without session-lock support, Digit hands the lock to `swaylock` (or your `key`
-  hook) instead of showing an unsafe one.
+- `digit lock` runs in a separate process named `digit-lock`. It owns the
+  [Wayland session lock](https://wayland.app/protocols/ext-session-lock-v1)
+  and can run without the shell. Restarting the shell leaves the locker running.
+  The shell reconnects to a per-display status socket with no unlock command.
+- Only the compositor's lock confirmation counts as locked. If session locking
+  is unavailable, Digit reports failure. A preview never secures the session.
+- The locker passes your password to a short-lived PAM helper (`digit auth`)
+  through a pipe. Both wipe their password buffers. The helper disables core
+  dumps and has a 30-second deadline. Digit looks for the `digit`, `swaylock`
+  and `login` PAM service files in that order. No external locker is launched.
+- With lock on sleep enabled, Digit cancels its own suspend request if the
+  compositor hasn't confirmed the lock. For sleep requested elsewhere, the
+  shell uses a [logind delay inhibitor](https://systemd.io/INHIBITOR_LOCKS/).
+  The system can still suspend when the delay expires. The shell retries on
+  resume if confirmation was missing.
 
 ### If the lock screen fails
 

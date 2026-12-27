@@ -73,7 +73,7 @@ can use different paths.
 | Media controls and visualizer | An MPRIS player for controls and `cava` for visualization |
 | RGB lighting | [OpenRGB](install.md#optional-rgb-lighting) and device access |
 | Flatpak apps in Store | Flatpak and a configured remote |
-| Lock screen | Wayland session lock and PAM. If native locking is unavailable, Digit tries the lock hook or `swaylock`. |
+| Lock screen | `digit lock` requires Wayland session lock and PAM. It runs independently of the shell. |
 
 See [optional packages by distribution](install.md#optional-packages) for package
 names. `digit doctor` checks a subset of services and programs. A detected

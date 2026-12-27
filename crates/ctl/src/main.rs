@@ -58,7 +58,10 @@ fn main() {
             if reply == "ok" {
                 return;
             }
-        } else if !matches!(words[0].as_str(), "key" | "wallpaper") {
+        } else if words.as_slice() == ["key", "lock"] {
+            // Avoid another shell timeout when the shortcut needs the standalone locker.
+            words.remove(0);
+        } else if words.as_slice() != ["lock"] && !matches!(words[0].as_str(), "key" | "wallpaper") {
             eprintln!("digitctl: digit is not running");
             std::process::exit(1);
         }

@@ -1,3 +1,4 @@
+use gtk::prelude::WidgetExt;
 use gtk::glib;
 use gtk::subclass::prelude::*;
 use gtk::glib::translate::ToGlibPtr;
@@ -10,7 +11,10 @@ mod ffi {
 }
 
 pub(crate) fn layer_namespace(window: &gtk::Window) -> Option<String> {
-    // SAFETY: `window` is a live GtkWindow; the call only reads it and returns a string the window owns.
+    // gtk4-layer-shell 1.3 can report a session-lock window as a layer
+    // window. Its native state has no namespace, so never query it.
+    if crate::lock::is_worker() || window.has_css_class("digit-lock") { return None; }
+    // SAFETY: callers pass live layer windows, excluding lock surfaces above.
     let ptr = unsafe { ffi::gtk_layer_get_namespace(window.to_glib_none().0) };
     // SAFETY: non-null, it is the window's NUL-terminated namespace, alive while `window` is borrowed.
     if ptr.is_null() { None } else { Some(unsafe { std::ffi::CStr::from_ptr(ptr) }.to_string_lossy().into_owned()) }
@@ -80,6 +84,7 @@ pub fn refresh_palette(until: i64) {
 
     let generation = GENERATION.get() + 1;
     GENERATION.set(generation);
+    if crate::lock::is_worker() { return; }
     for window in gtk::Window::list_toplevels().into_iter().filter_map(|w| w.downcast::<gtk::Window>().ok()) {
         if !window.is_mapped() || !window.is_layer_window() {
             continue;

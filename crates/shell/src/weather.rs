@@ -5,13 +5,14 @@ use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Weather {
     pub temp: f64,
     pub hi: f64,
     pub lo: f64,
     pub code: i64,
     pub day: bool,
+    #[serde(skip)]
     pub place: String,
     pub unit: char,
 }
