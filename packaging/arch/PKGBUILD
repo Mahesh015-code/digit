@@ -73,7 +73,7 @@ prepare() {
 build() {
   cd digit
   export RUSTUP_TOOLCHAIN=stable CARGO_TARGET_DIR=target
-  make build CARGO_FLAGS=--frozen
+  DIGIT_BUILD_SOURCE=Arch make build CARGO_FLAGS=--frozen
 }
 
 package() {

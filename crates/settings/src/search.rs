@@ -28,7 +28,7 @@ fn page_words(page: &str) -> &'static str {
         "apps" => "default startup autostart browser mail",
         "updates" => "upgrade update security packages patch",
         "drivers" => "nvidia amd intel gpu firmware graphics sound audio speakers microphone",
-        "overview" => "about system hardware memory disk processor version",
+        "overview" => "about system hardware memory disk processor version built commit copy diagnostics doctor",
         "keyboard" => "shortcuts keybinds hotkeys keys typing layout repeat caps",
         "mouse" => "pointer trackpad touchpad scroll natural tap click gesture swipe speed",
         "accessories" => "rgb openrgb lights led color effect sync brightness speed profiles keyboard mouse motherboard accent server headset battery receiver razer barracuda usb devices",

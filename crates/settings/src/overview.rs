@@ -20,7 +20,7 @@ pub fn build() -> gtk::Widget {
     let status = ui::badge("Checking updates…", "");
     chips.append(&status);
     chips.append(&ui::badge(&format!("Linux {}", system::kernel()), ""));
-    chips.append(&ui::badge(&format!("digit {}", env!("CARGO_PKG_VERSION")), ""));
+    chips.append(&ui::badge(&format!("digit {}", kit::doctor::VERSION), ""));
     col.append(&chips);
     let again = ui::button("Set up Digit…", "");
     again.set_halign(gtk::Align::Start);
@@ -57,7 +57,27 @@ pub fn build() -> gtk::Widget {
     sw.append(&ui::row(Some("terminal"), "Kernel", &system::kernel()).0);
     let (niri_row, _) = ui::row(Some("view_column"), "Compositor", kit::wm::name());
     sw.append(&niri_row);
-    sw.append(&ui::row(Some("deployed_code"), "Shell", &format!("digit {}", env!("CARGO_PKG_VERSION"))).0);
+    let (shell, end) = ui::row(Some("deployed_code"), "Shell", &format!("digit {}", kit::doctor::VERSION));
+    let copy = ui::button("Copy diagnostics", "");
+    copy.connect_clicked(|button| {
+        button.set_sensitive(false);
+        let button = button.clone();
+        glib::spawn_future_local(async move {
+            let result = gtk::gio::spawn_blocking(|| kit::doctor::collect().text()).await;
+            button.set_sensitive(true);
+            if !button.is_mapped() { return; }
+            match result {
+                Ok(text) => {
+                    button.clipboard().set_text(&text);
+                    ui::done("Diagnostics copied");
+                }
+                Err(_) => ui::fail("Could not collect diagnostics"),
+            }
+        });
+    });
+    end.append(&copy);
+    sw.append(&shell);
+    sw.append(&ui::row(Some("code"), "Built from commit", kit::doctor::COMMIT.unwrap_or("Unknown")).0);
     body.append(&sw);
     let sub = niri_row.first_child().and_then(|c| c.next_sibling()).and_then(|col| col.last_child()).and_then(|l| l.downcast::<gtk::Label>().ok());
     glib::spawn_future_local(async move {

@@ -140,7 +140,7 @@ EOF
 
 %build
 export RUSTFLAGS='%{build_rustflags}'
-make build CARGO_FLAGS='--frozen -j%{_smp_build_ncpus}'
+DIGIT_BUILD_SOURCE=RPM make build CARGO_FLAGS='--frozen -j%{_smp_build_ncpus}'
 
 %install
 %make_install PREFIX=%{_prefix} FONTS=%{_sourcedir}

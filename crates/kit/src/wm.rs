@@ -116,7 +116,7 @@ fn hypr_json(command: &str) -> Option<Value> {
     serde_json::from_str(&hypr(&format!("j/{command}"))?).ok()
 }
 
-fn niri(body: Value) -> Option<Value> {
+pub(crate) fn niri(body: Value) -> Option<Value> {
     let path = std::env::var_os("NIRI_SOCKET")?;
     let mut stream = UnixStream::connect(path).ok()?;
     stream.set_read_timeout(Some(Duration::from_millis(800))).ok()?;
@@ -134,7 +134,7 @@ fn hex(v: &Value) -> Option<u64> {
     u64::from_str_radix(v.get("address")?.as_str()?.trim_start_matches("0x"), 16).ok()
 }
 
-fn hypr_outputs() -> Vec<Value> {
+pub(crate) fn hypr_outputs() -> Vec<Value> {
     hypr_json("monitors").and_then(|v| v.as_array().cloned()).unwrap_or_default()
 }
 

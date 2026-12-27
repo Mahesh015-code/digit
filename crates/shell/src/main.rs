@@ -107,6 +107,16 @@ kit::layer_shell_first!();
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
+        Some("--version" | "-V") => println!("{}", kit::doctor::version()),
+        Some("doctor") => match &args[1..] {
+            [] => print!("{}", kit::doctor::collect().text()),
+            [flag] if flag == "--json" => println!("{}", kit::doctor::collect().json()),
+            [flag] if flag == "--help" => println!("usage: digit doctor [--json]"),
+            _ => {
+                eprintln!("usage: digit doctor [--json]");
+                std::process::exit(2);
+            }
+        },
         Some("msg") => match ipc::send(&args[1..]) {
             Ok(reply) => println!("{reply}"),
             Err(e) => {
@@ -123,7 +133,7 @@ fn main() {
         Some("auth") => auth::helper(),
         None => run(),
         Some(other) => {
-            eprintln!("digit: unknown command {other}\nusage: digit [release | key ACTION | theme [--scheme NAME] [IMAGE] | wallpaper IMAGE | msg open|close|toggle|note <words>]");
+            eprintln!("digit: unknown command {other}\nusage: digit [--version | doctor [--json] | release | key ACTION | theme [--scheme NAME] [IMAGE] | wallpaper IMAGE | msg open|close|toggle|note <words>]");
             std::process::exit(2);
         }
     }
