@@ -1,5 +1,7 @@
 # Installing Digit
 
+[Check compatibility](compatibility.md) · [Troubleshoot installation and login](troubleshooting.md#missing-login-entry)
+
 Digit runs on **Hyprland** or **niri**. There are four ways to install it:
 
 | | Arch Linux (AUR) | Fedora (COPR) | openSUSE (COPR) | From source |

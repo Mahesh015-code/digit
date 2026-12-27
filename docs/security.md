@@ -62,8 +62,9 @@ in those sessions too. Reconnect the receiver after disabling.
 
 ### If the lock screen fails
 
-If the lock screen ever fails while locked, switch to another TTY (Ctrl+Alt+F2), log in
-and run `WAYLAND_DISPLAY=wayland-1 swaylock`; it takes over the lock so you can unlock.
+A crashed locker can leave the session locked. Recovery depends on the
+compositor. See [Frozen lock screen](troubleshooting.md#frozen-lock-screen)
+for console access and recovery options.
 
 ## Polkit agent
 

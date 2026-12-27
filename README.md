@@ -146,6 +146,8 @@ sudo make install
 </details>
 
 See the [installation guide](docs/install.md) for optional packages, updates and removal.
+[Compare Hyprland and niri](docs/compatibility.md#sessions) or
+[troubleshoot a problem](docs/troubleshooting.md).
 
 ## First login
 

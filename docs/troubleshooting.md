@@ -1,0 +1,198 @@
+# Troubleshooting Digit
+
+If you cannot reach the desktop, choose your previous session at the login
+screen. Digit keeps its Hyprland and niri configuration separate. You can
+diagnose a failed login from another session without uninstalling Digit.
+
+- [Missing login entry](#missing-login-entry)
+- [Black screen or missing shell](#black-screen-or-missing-shell)
+- [Broken configuration](#broken-configuration)
+- [Frozen lock screen](#frozen-lock-screen)
+- [Graphics and scaling](#graphics-and-scaling)
+- [Sound, Wi-Fi and Bluetooth](#sound-wi-fi-and-bluetooth)
+- [Screen sharing and recording](#screen-sharing-and-recording)
+- [App themes](#app-themes)
+- [Reporting a problem](#reporting-a-problem)
+
+## Start here
+
+From a terminal in the affected session, run these as your regular user.
+
+```sh
+digit --version
+digit doctor
+```
+
+**Settings → About → Copy diagnostics** copies the same text report.
+Use `digit doctor --json` for scripts. Outside the affected session, the report
+describes the session you are currently using. An unknown compositor or an
+unreachable shell is expected on a text console.
+
+| Result | Meaning |
+| --- | --- |
+| Shell reachable | Digit accepted a socket connection. Run `digit msg status` to check whether it answers. |
+| Service on demand | D-Bus can start the service when requested. |
+| Service unavailable | The service has no active or activatable name on that bus. |
+| Service unknown | Digit could not determine the state. Check again inside the desktop session. |
+| Program missing | The executable was absent from the reporting process's search path. [Optional tools](install.md#optional-packages) only affect particular features. |
+
+## Missing login entry
+
+Check the session files and the executable for the compositor you installed.
+
+```sh
+ls /usr/share/wayland-sessions/digit-*.desktop
+command -v digit-session
+command -v Hyprland
+command -v niri
+```
+
+You only need one compositor. The login entries use `TryExec`, so a login
+manager can hide the entry for a missing compositor. A source installation
+with a custom prefix can use an absolute path for `digit-session`. Check the
+`Exec` line if it is outside your search path. If the files are missing,
+follow the [installation guide](install.md) for your original install method.
+
+If the version looks old after an update, run `type -a digit digit-settings`
+in Bash or Zsh. An [older local installation](install.md#coming-from-installsh)
+can take precedence over the package.
+
+## Black screen or missing shell
+
+1. If a terminal opens, run `digit msg status`. If it answers, avoid starting
+   another shell. Check whether the problem affects every monitor.
+2. If the shell is missing, check `pgrep -a -x digit`. Only if no instance is
+   running, try `digit` in a terminal **inside the unlocked Digit session**.
+   Leave the terminal open to see startup errors.
+3. If the session exits immediately, return to your previous desktop and
+   [check the log](#reporting-a-problem). If the screen went blank after
+   locking or resuming, follow [Frozen lock screen](#frozen-lock-screen).
+
+If the problem started after editing compositor settings, run the commands
+for your session from a terminal. Preparation refreshes Digit's generated
+files and preserves your user overrides.
+
+**Hyprland**
+
+```sh
+digit-settings --prepare-session hyprland
+hyprctl configerrors
+```
+
+`hyprctl configerrors` queries the running Hyprland instance. Only use it
+inside the affected session. If login fails, inspect the startup log instead.
+
+**niri**
+
+```sh
+digit-settings --prepare-session niri
+niri validate -c "${XDG_CONFIG_HOME:-$HOME/.config}/digit/niri/config.kdl"
+```
+
+## Broken configuration
+
+If you just edited `hyprland/user.lua` or `niri/user.kdl`, undo that change
+first. These files live under `${XDG_CONFIG_HOME:-$HOME/.config}/digit` and
+load after Digit's generated files.
+
+To test default preferences, log out of Digit and close its companion apps.
+From another session, move **only** the preferences file aside. Skip this if
+the file does not exist. If possible, turn off app theming before the test.
+
+```sh
+cd "${XDG_CONFIG_HOME:-$HOME/.config}/digit" &&
+  backup=$(mktemp -d ./prefs-backup.XXXXXX) &&
+  mv config.toml "$backup/config.toml" &&
+  printf 'Backup saved in %s\n' "$backup"
+```
+
+Log back into Digit. This leaves custom compositor files, state and caches
+in place. To restore your preferences, log out again, save any newly created
+`config.toml` under a different name and move the original file back from the
+printed backup directory.
+
+## Frozen lock screen
+
+A blank screen after a lock or resume can still mean the session is locked.
+Check the keyboard layout and Caps Lock if the password prompt responds.
+Never paste your password into a terminal command or issue.
+
+If the prompt has stopped responding, switch to a text console (for example,
+Ctrl+Alt+F3) and log in as your user. Use `loginctl list-sessions` to identify
+your graphical session. Check the shell log and your compositor's recovery
+instructions. The [Wayland session lock protocol](https://wayland.app/protocols/ext-session-lock-v1)
+leaves recovery after a locker crash to the compositor. Starting another
+locker on a guessed display cannot guarantee access.
+
+As a last resort, ending the affected graphical session or rebooting returns
+you to a fresh login. **Unsaved work can be lost.** If the lock never engaged,
+stay with the machine or log out before leaving it unattended.
+
+## Graphics and scaling
+
+For flicker, seams or a misplaced panel, record the resolution, refresh rate
+and scale of each screen. Try 100% scale on the affected display, then restore
+the original value. With multiple monitors, note whether moving the same
+window to another display changes the symptom. See the
+[known scaling report](compatibility.md#known-reports).
+
+On NVIDIA systems, check the driver in `digit doctor`. If the problem started
+after enabling Digit's NVIDIA variables, run `digit-settings --nvidia-env off`
+and start a fresh Digit session. Restore the previous setting with
+`digit-settings --nvidia-env on` and log in again. This changes session
+variables only. It does not install a driver or select a GPU.
+
+## Sound, Wi-Fi and Bluetooth
+
+- **Sound** — Check the output and mute state in Control Center. If WirePlumber
+  is installed, `wpctl status` lists devices and the default sink. On systemd
+  systems, inspect `systemctl --user status pipewire pipewire-pulse wireplumber`.
+  Some systems use PulseAudio directly.
+- **Wi-Fi** — Check NetworkManager in `digit doctor`. If available,
+  `nmcli device status` shows whether it manages the adapter. A connection
+  managed by another network service may work without appearing in Digit.
+- **Bluetooth** — Check Bluetooth in `digit doctor`. If BlueZ tools are
+  installed, `bluetoothctl show` should list a controller and its power state.
+  A running service alone does not confirm that an adapter is present.
+
+Keep network names, addresses and paired device details out of public reports.
+
+## Screen sharing and recording
+
+If a browser never opens the sharing picker, check Desktop portal in
+`digit doctor` and the [backend for your session](compatibility.md#sessions).
+On systemd systems, inspect `systemctl --user status xdg-desktop-portal pipewire`.
+After changing portal packages, log out and back in, then retry in a fresh
+browser session. If only one window is blank, check its screen sharing rules.
+
+For Digit's recorder, run `command -v gpu-screen-recorder` and
+`digit msg record status`. If recording fails, check that the destination
+folder is writable and has free space. Report whether the failure affects a
+whole screen, a region or a window selected in the system picker.
+
+## App themes
+
+Check **Theme GTK apps** and **Theme Qt apps** in Settings. Verify the
+[theme packages](install.md#optional-packages) for your distribution, then
+reopen the affected app. Some apps supply their own styling. To revert,
+disable the corresponding toggle while Digit is running. Keep the backups
+in `${XDG_STATE_HOME:-$HOME/.local/state}/digit/app-themes` until you have
+verified the result.
+
+## Reporting a problem
+
+For a compositor-started shell, check the most recent messages locally.
+
+```sh
+tail -n 80 "${XDG_CACHE_HOME:-$HOME/.cache}/digit/shell.log"
+```
+
+The previous log is `shell.log.old` in the same directory. A shell started
+from a terminal may print errors there instead. If the shell never started,
+the log may be absent or from an earlier session. Check timestamps.
+
+[Choose an issue form](https://github.com/altugcetin/digit/issues/new/choose).
+Include the steps, expected result, diagnostics and last working version if
+known. Review the report before sharing. Include only relevant log lines and
+remove private paths, window titles, credentials and device identifiers.
+Keep [security-sensitive details](../SECURITY.md) out of public issues.
