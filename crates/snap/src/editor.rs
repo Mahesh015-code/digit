@@ -69,7 +69,6 @@ struct Ed {
     dirty: Cell<bool>,
     revision: Cell<u64>,
     output: String,
-    origin: Rect,
     prefs: out::Prefs,
 }
 
@@ -179,7 +178,6 @@ fn open_base(app: &gtk::Application, base: draw::Base, output: String, origin: R
         dirty: Cell::new(false),
         revision: Cell::new(0),
         output,
-        origin,
         prefs,
     });
     let top = toolbar(&ed);
@@ -572,9 +570,9 @@ fn footer(ed: &Rc<Ed>) -> gtk::Widget {
     let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     spacer.set_hexpand(true);
     bar.append(&spacer);
-    let mut actions: Vec<(&str, &str, &str, u8)> = vec![("content_copy", "Copy", "Copy (Ctrl+C)", 0), ("download", "Save", "Save (Ctrl+S)", 1), ("save_as", "Save As…", "Save as (Ctrl+Shift+S)", 2), ("push_pin", "Pin", "Pin to screen", 3)];
+    let mut actions: Vec<(&str, &str, &str, u8)> = vec![("content_copy", "Copy", "Copy (Ctrl+C)", 0), ("download", "Save", "Save (Ctrl+S)", 1), ("save_as", "Save As…", "Save as (Ctrl+Shift+S)", 2)];
     if out::ocr_available() {
-        actions.push(("text_fields", "Copy Text", "Copy the text in the image", 4));
+        actions.push(("text_fields", "Copy Text", "Copy the text in the image", 3));
     }
     for (icon, _label, tip, id) in actions {
         let b = kit::app::control(icon, "");
@@ -1189,11 +1187,6 @@ impl Ed {
                 });
             }
             3 => {
-                out::pin(&self.app, tex, &self.output, self.origin.0 as i32, self.origin.1 as i32, self.base.w, self.base.h);
-                self.dirty.set(false);
-                self.window.close();
-            }
-            4 => {
                 self.flash("Reading text…");
                 out::ocr(&tex, &self.app);
             }

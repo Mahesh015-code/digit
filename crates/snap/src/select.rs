@@ -75,7 +75,6 @@ pub enum Act {
     Copy,
     Save,
     Edit,
-    Pin,
     Text,
 }
 
@@ -208,7 +207,7 @@ pub fn open(app: &gtk::Application, shots: Vec<Shot>, pick: bool) {
         bar.set_halign(gtk::Align::Start);
         bar.set_valign(gtk::Align::Start);
         bar.set_visible(false);
-        for (icon, tip, act) in [("edit", "Annotate (E)", Act::Edit), ("content_copy", "Copy (Ctrl+C)", Act::Copy), ("download", "Save (Ctrl+S)", Act::Save), ("push_pin", "Pin to screen (P)", Act::Pin), ("text_fields", "Copy text (T)", Act::Text)] {
+        for (icon, tip, act) in [("edit", "Annotate (E)", Act::Edit), ("content_copy", "Copy (Ctrl+C)", Act::Copy), ("download", "Save (Ctrl+S)", Act::Save), ("text_fields", "Copy text (T)", Act::Text)] {
             if act == Act::Text && !out::ocr_available() {
                 continue;
             }
@@ -561,7 +560,6 @@ impl Overlay {
         match self.prefs.after.as_str() {
             "save" => Act::Save,
             "edit" => Act::Edit,
-            "pin" => Act::Pin,
             _ => Act::Copy,
         }
     }
@@ -598,7 +596,6 @@ impl Overlay {
             gdk::Key::c if ctrl => self.act_or_whole(Act::Copy),
             gdk::Key::s if ctrl => self.act_or_whole(Act::Save),
             gdk::Key::e => self.act_or_whole(Act::Edit),
-            gdk::Key::p => self.act_or_whole(Act::Pin),
             gdk::Key::t if out::ocr_available() => self.act_or_whole(Act::Text),
             gdk::Key::space => {
                 self.whole();
@@ -675,7 +672,7 @@ impl Overlay {
         }
         let Some(main) = self.bar_screen() else { return };
         let Some(surface) = self.picture(r) else { return };
-        // Edited or pinned on the screen with the most of it, where its part of it sits.
+        // Edited on the screen with the most of it, where its part of it sits.
         let (name, origin) = {
             let s = self.screens.borrow();
             let Some(sc) = s.get(main) else { return };
@@ -695,7 +692,6 @@ impl Overlay {
                     match a {
                         Act::Copy => { out::deliver(&tex, &app, &prefs, false); }
                         Act::Save => { out::deliver(&tex, &app, &prefs, true); }
-                        Act::Pin => out::pin(&app, tex, &name, origin.0 as i32, origin.1 as i32, surface.width(), surface.height()),
                         Act::Text => out::ocr(&tex, &app),
                         Act::Edit => {}
                     }

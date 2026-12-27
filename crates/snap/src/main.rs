@@ -26,8 +26,6 @@ fn css() -> String {
         r#"{base}
 window.snap, window.snap.background {{ background: transparent; }}
 window.snap-window, window.snap-window.background {{ background: @d_base; border-radius: var(--r-card); }}
-window.pin, window.pin.background {{ background: transparent; }}
-.pinned {{ border-radius: var(--r-row); box-shadow: 0 10px 34px rgba(0,0,0,0.55), 0 0 0 1px alpha({main}, 0.07); margin: 18px; }}
 .snapbar {{ background: alpha(@d_pop, 0.94); border-radius: 999px; padding: 5px 8px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); }}
 .snapbar button.ctl {{ color: {main}; min-width: 36px; min-height: 36px; }}
 .snapbar, .snaphint {{ opacity: 0; transform: translateY(8px); }}

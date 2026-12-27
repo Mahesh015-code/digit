@@ -2,7 +2,7 @@
 Type=Application
 Name=Digit Screenshot
 GenericName=Screenshot
-Comment=Capture, mark up, pin and share screenshots
+Comment=Capture, mark up and share screenshots
 Exec=digit-snap
 Icon=dev.digit.Snap
 StartupNotify=true
