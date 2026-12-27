@@ -75,6 +75,8 @@ Recommends:     (xdg-desktop-portal-hyprland if hyprland)
 %if 0%{?suse_version}
 # For X11 apps; Hyprland's package doesn't bring it here.
 Recommends:     (xwayland if hyprland)
+%else
+Recommends:     (hyprland-guiutils if hyprland)
 %endif
 
 Recommends:     NetworkManager
