@@ -1,190 +1,6 @@
-use serde::{Deserialize, Serialize};
+pub use kit::config::{Config, Dock};
+use kit::config::SCREEN_CORNER;
 use std::path::PathBuf;
-
-#[derive(Deserialize, Serialize, Clone, Copy, Debug, Default, PartialEq)]
-#[serde(rename_all = "lowercase")]
-pub enum Dock {
-    Bar,
-    #[default]
-    Screen,
-}
-
-#[derive(Deserialize, Serialize, Clone, Debug)]
-#[serde(default)]
-pub struct Config {
-    pub modes: kit::modes::Modes,
-    pub dock: Dock,
-    /// The compositor gaps Settings writes, read so the island keeps a minimum space above windows.
-    pub hypr_gaps_in: f64,
-    pub hypr_gaps_out: f64,
-    pub bar_height: i32,
-    pub bar_color: Option<String>,
-    pub font: String,
-    pub numbers: String,
-    pub icon_font: String,
-    pub clock: String,
-    pub date: String,
-    pub outputs: Vec<String>,
-    /// The screen chosen as the main one in Settings, or "" (see `kit::screens::primary`).
-    pub primary_monitor: String,
-    pub glass: f64,
-    pub scheme: String,
-    pub surface: String,
-    pub search_url: String,
-    pub calendars: Vec<String>,
-    /// Apps kept out of the app grid and Spotlight (see `kit::hidden`).
-    pub apps_hidden: Vec<String>,
-    pub apps_shown: Vec<String>,
-    pub dock_mode: String,
-    pub dock_side: String,
-    pub dock_size: f64,
-    pub dock_magnify: f64,
-    pub dock_output: Option<String>,
-    pub dock_running: bool,
-    pub dock_drag_to_open: bool,
-    pub dock_trash: bool,
-    pub dock_recent: bool,
-    pub dock_trash_reveal: bool,
-    pub dock_badges: bool,
-    pub dock_icons: String,
-    /// The Apps button at the start of the dock, which opens every app.
-    pub dock_apps: bool,
-    pub corner_top_left: String,
-    pub corner_top_right: String,
-    pub corner_bottom_left: String,
-    pub corner_bottom_right: String,
-    /// Screens with hot corners of their own (see `kit::corners::read_on`).
-    pub monitor_corners: toml::Table,
-    pub icon_theme: Option<String>,
-    pub hover: bool,
-    pub intro: bool,
-    pub intro_sound: bool,
-    pub smooth_caret: bool,
-    pub fullscreen_edges: bool,
-    pub fullscreen_peeks: bool,
-    pub battery_percent: bool,
-    pub control_follows_button: bool,
-    pub ui_round: f64,
-    pub ui_surface: String,
-    pub ui_accent: String,
-    pub notch_round_follow: bool,
-    pub notch_round: f64,
-    pub notch_close: String,
-    pub spaces_close: String,
-    pub spaces_always: i64,
-    pub control_close: String,
-    pub calendar_close: String,
-    pub notifications: bool,
-    pub polkit: bool,
-    pub wallpaper: bool,
-    pub wallpaper_layout: String,
-    pub wallpapers: std::collections::BTreeMap<String, String>,
-    pub clipboard: bool,
-    pub notch_style: String,
-    pub menubar: bool,
-    pub menubar_app_icon: bool,
-    /// What the menu bar lies on: a soft "shadow", "glass", or nothing ("clear").
-    pub menubar_look: String,
-    /// What hides while the screen shows no window: "off", the menu "bar", or "all" of it with
-    /// the notch.
-    pub menubar_hide: String,
-    /// Where the workspace pill shows: "notch" (in the notch, in place of the clock), or beside the
-    /// logo "switch" (while switching) or "always".
-    pub menubar_spaces: String,
-    pub notch_call: String,
-    pub call_apps: Vec<String>,
-    /// Which media players the notch shows (see `kit::players`).
-    pub media_filter: String,
-    pub media_blocked: Vec<String>,
-    pub media_allowed: Vec<String>,
-    pub idle_lock: f64,
-    pub idle_off: f64,
-    pub idle_sleep: f64,
-    pub lock_on_sleep: bool,
-    pub night_light: String,
-    pub night_temp: f64,
-    pub night_from: String,
-    pub night_to: String,
-    pub weather_city: String,
-    pub weather_unit: String,
-    pub desktop_widget: String,
-    pub desktop_icons: bool,
-    pub desktop_folder_preview: bool,
-    pub desktop_battery: String,
-    /// The corner ("top_left"…) of the Now playing, Weather and System desktop widgets, or "off".
-    pub desktop_media: String,
-    pub desktop_weather: String,
-    pub desktop_system: String,
-    pub desktop_screentime: String,
-    pub desktop_lyrics: String,
-    /// Widget places on screens other than the main one (see `kit::deskwidget`).
-    pub desktop_screens: toml::Table,
-    /// What each desktop widget shows: the clock's date and weather, the batteries' levels and
-    /// the media controls; and whether each sits on a card of its own.
-    pub desktop_clock_date: bool,
-    pub desktop_clock_weather: bool,
-    pub desktop_battery_levels: bool,
-    pub desktop_media_controls: bool,
-    pub desktop_clock_bg: bool,
-    /// Draws the desktop's text through cairo (see `draw::rasterized`). Off unless asked for.
-    pub desktop_raster: bool,
-    /// The clock's digits roll and the widgets' values glide as they change. On unless turned off.
-    pub desktop_motion: bool,
-    /// Unlocking clears the wallpaper and settles the clock onto the desktop. On unless turned off.
-    pub lock_motion: bool,
-    /// Counts how long each app has the focus (see `screentime`). On unless turned off.
-    pub screen_time: bool,
-    /// Keeps each device's battery level over time (see `batterylog`). On unless turned off.
-    pub battery_history: bool,
-    /// Keeps the last hour of the system's load (see `sysmon`). On unless turned off.
-    pub system_history: bool,
-    pub desktop_battery_bg: bool,
-    pub desktop_media_bg: bool,
-    pub desktop_weather_bg: bool,
-    pub desktop_system_bg: bool,
-    /// Which rings the System widget shows: CPU, memory, GPU and temperature, each on unless
-    /// turned off.
-    pub desktop_system_cpu: bool,
-    pub desktop_system_memory: bool,
-    pub desktop_system_gpu: bool,
-    pub desktop_system_temp: bool,
-    pub desktop_screentime_bg: bool,
-    /// Looks each song's lyrics up on lrc.red, unless they're in a file beside it. On unless turned off.
-    pub desktop_lyrics_online: bool,
-    /// The words move with the music.
-    pub desktop_lyrics_beat: bool,
-    /// The desktop icons and other widgets fade away while it shows a song's words. On unless turned off.
-    pub desktop_lyrics_alone: bool,
-    /// It hides while the workspace shown has a tiled window. On unless turned off.
-    pub desktop_lyrics_tiled: bool,
-    /// Light along the edges of the screen that moves with the music. Off unless asked for.
-    pub desktop_glow: bool,
-    /// Snow that falls over the wallpaper, or only while it snows outside. Off unless asked for.
-    pub desktop_snow: bool,
-    pub desktop_snow_weather: bool,
-    /// Each widget's color (see `kit::deskwidget`): "auto", "white", "black" or "accent".
-    pub desktop_clock_ink: String,
-    pub desktop_battery_ink: String,
-    pub desktop_media_ink: String,
-    pub desktop_weather_ink: String,
-    pub desktop_system_ink: String,
-    pub desktop_screentime_ink: String,
-    /// Each widget's size against as designed, by widget (see `kit::deskwidget::SIZES`).
-    pub desktop_sizes: toml::Table,
-    /// Each widget's font family and card tone, by widget (see `kit::deskwidget`).
-    pub desktop_fonts: toml::Table,
-    pub desktop_cards: toml::Table,
-    /// Rounded screen corners: on/off, whether they follow the app roundness, and the radius
-    /// used when they don't.
-    pub screen_round: bool,
-    pub screen_round_follow: bool,
-    pub screen_corners: f64,
-    pub tray: bool,
-    pub mic_guard: bool,
-}
-
-/// The screen-corner radius at the default Roundness; Corners in Appearance scales it.
-const SCREEN_CORNER: f64 = 12.0;
 
 /// The radius the screen corners are drawn with, in pixels; 0 when they're off.
 fn screen_radius(c: &Config) -> f64 {
@@ -193,148 +9,6 @@ fn screen_radius(c: &Config) -> f64 {
     }
     let r = if c.screen_round_follow { SCREEN_CORNER * kit::style::roundness(c.ui_round) } else { c.screen_corners };
     r.clamp(4.0, 40.0).round()
-}
-
-impl Default for Config {
-    fn default() -> Self {
-        Self {
-            modes: Default::default(),
-            dock: Dock::Screen,
-            hypr_gaps_in: 4.0,
-            hypr_gaps_out: 8.0,
-            bar_height: 44,
-            bar_color: None,
-            font: "Readex Pro".into(),
-            numbers: "Rubik".into(),
-            icon_font: "Material Symbols Rounded".into(),
-            clock: "%H:%M".into(),
-            date: "%a %-d %b".into(),
-            outputs: Vec::new(),
-            primary_monitor: String::new(),
-            glass: 0.0,
-            scheme: "content".into(),
-            surface: "black".into(),
-            search_url: "https://duckduckgo.com/?q={}".into(),
-            calendars: Vec::new(),
-            apps_hidden: Vec::new(),
-            apps_shown: Vec::new(),
-            dock_mode: "smart".into(),
-            dock_side: "bottom".into(),
-            dock_size: 50.0,
-            dock_magnify: 1.5,
-            dock_output: None,
-            dock_running: true,
-            dock_drag_to_open: false,
-            dock_trash: true,
-            dock_recent: true,
-            dock_trash_reveal: true,
-            dock_badges: true,
-            dock_icons: "light".into(),
-            dock_apps: true,
-            corner_top_left: "workspaces".into(),
-            corner_top_right: "none".into(),
-            corner_bottom_left: "none".into(),
-            corner_bottom_right: "control".into(),
-            monitor_corners: toml::Table::new(),
-            icon_theme: None,
-            hover: true,
-            intro: true,
-            intro_sound: true,
-            smooth_caret: true,
-            fullscreen_edges: false,
-            fullscreen_peeks: true,
-            battery_percent: false,
-            control_follows_button: true,
-            ui_round: 1.0,
-            ui_surface: "black".into(),
-            ui_accent: "wallpaper".into(),
-            notch_round_follow: true,
-            notch_round: 1.0,
-            notch_close: "leave".into(),
-            spaces_close: "leave".into(),
-            spaces_always: 0,
-            control_close: "leave".into(),
-            calendar_close: "leave".into(),
-            notifications: true,
-            polkit: true,
-            wallpaper: true,
-            wallpaper_layout: "same".into(),
-            wallpapers: std::collections::BTreeMap::new(),
-            clipboard: true,
-            notch_style: "island".into(),
-            menubar: true,
-            menubar_app_icon: true,
-            menubar_look: "shadow".into(),
-            menubar_hide: "off".into(),
-            menubar_spaces: "notch".into(),
-            notch_call: "voice".into(),
-            call_apps: Vec::new(),
-            media_filter: "off".into(),
-            media_blocked: Vec::new(),
-            media_allowed: Vec::new(),
-            idle_lock: 0.0,
-            idle_off: 10.0,
-            idle_sleep: 0.0,
-            lock_on_sleep: true,
-            night_light: "off".into(),
-            night_temp: 4200.0,
-            night_from: "20:00".into(),
-            night_to: "07:00".into(),
-            weather_city: String::new(),
-            weather_unit: "celsius".into(),
-            desktop_widget: "off".into(),
-            desktop_icons: true,
-            desktop_folder_preview: kit::prefs::DESKTOP_FOLDER_PREVIEW.1,
-            desktop_battery: "off".into(),
-            desktop_media: "off".into(),
-            desktop_weather: "off".into(),
-            desktop_system: "off".into(),
-            desktop_screentime: "off".into(),
-            desktop_lyrics: "off".into(),
-            desktop_screens: toml::Table::new(),
-            desktop_clock_date: true,
-            desktop_clock_weather: true,
-            desktop_battery_levels: true,
-            desktop_media_controls: false,
-            desktop_clock_bg: false,
-            desktop_raster: false,
-            desktop_motion: true,
-            lock_motion: true,
-            screen_time: true,
-            battery_history: true,
-            system_history: true,
-            desktop_battery_bg: false,
-            desktop_media_bg: false,
-            desktop_weather_bg: false,
-            desktop_system_bg: false,
-            desktop_system_cpu: true,
-            desktop_system_memory: true,
-            desktop_system_gpu: true,
-            desktop_system_temp: true,
-            desktop_screentime_bg: false,
-            desktop_lyrics_online: true,
-            desktop_lyrics_beat: true,
-            desktop_lyrics_alone: true,
-            desktop_lyrics_tiled: true,
-            desktop_glow: false,
-            desktop_snow: false,
-            desktop_snow_weather: false,
-            desktop_clock_ink: "auto".into(),
-            desktop_battery_ink: "auto".into(),
-            desktop_media_ink: "auto".into(),
-            desktop_weather_ink: "auto".into(),
-            desktop_system_ink: "auto".into(),
-            desktop_screentime_ink: "auto".into(),
-            desktop_sizes: toml::Table::new(),
-            desktop_fonts: toml::Table::new(),
-            desktop_cards: toml::Table::new(),
-            screen_round: false,
-            screen_round_follow: true,
-            screen_corners: SCREEN_CORNER,
-            tray: true,
-            mic_guard: true,
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -668,22 +342,6 @@ impl Prefs {
     }
 }
 
-impl Config {
-    pub fn header(&self) -> f64 {
-        match self.dock {
-            Dock::Bar => self.bar_height as f64,
-            Dock::Screen => 34.0,
-        }
-    }
-
-    pub fn reserve(&self) -> i32 {
-        match self.dock {
-            Dock::Bar => -1,
-            Dock::Screen => 38,
-        }
-    }
-}
-
 /// The smallest space between the floating island and windows: the Tight gap preset's.
 pub const UNDER_ISLAND: f64 = 4.0;
 
@@ -742,21 +400,18 @@ pub fn table() -> std::rc::Rc<toml::Table> {
     }
 }
 
+#[cfg(test)]
 fn update(last: &mut Config, text: &str) -> Result<(), toml::de::Error> {
     *last = toml::from_str(text)?;
     Ok(())
 }
 
 pub fn load() -> Config {
-    let path = dir().join("config.toml");
     LAST.with(|last| {
         let mut last = last.borrow_mut();
-        if let Ok(text) = std::fs::read_to_string(&path) {
-            if let Err(e) = update(&mut last, &text) {
-                eprintln!("digit: {}: {e}", path.display());
-            } else if let Ok(table) = text.parse::<toml::Table>() {
-                TABLE.with(|t| *t.borrow_mut() = std::rc::Rc::new(table));
-            }
+        if let Some((config, table)) = kit::prefs::load() {
+            *last = config;
+            TABLE.with(|t| *t.borrow_mut() = std::rc::Rc::new(table));
         }
         last.clone()
     })

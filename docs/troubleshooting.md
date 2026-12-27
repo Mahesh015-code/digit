@@ -106,6 +106,17 @@ If you just edited `hyprland/user.lua` or `niri/user.kdl`, undo that change
 first. These files live under `${XDG_CONFIG_HOME:-$HOME/.config}/digit` and
 load after Digit's generated files.
 
+When the shell loads valid preferences, it saves a private copy in
+`config.toml.last-good`. If `config.toml` becomes invalid, Digit uses that copy
+even after a restart. Settings and the Hyprland and niri generators read the
+same fallback. Run `digit doctor` to check both files without printing values.
+
+Choose **Open Config** to fix the file yourself or **Restore Backup** to
+replace it with the last valid copy. Digit keeps the damaged file as
+`config.toml.broken-<timestamp>`. Treat these files as private. Restore is
+unavailable for symlinks or without a valid backup. Removing `config.toml`
+starts Digit with defaults.
+
 To test default preferences, log out of Digit and close its companion apps.
 From another session, move **only** the preferences file aside. Skip this if
 the file does not exist. If possible, turn off app theming before the test.

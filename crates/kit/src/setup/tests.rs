@@ -113,6 +113,22 @@ fn sync_only_writes_the_active_digit_session() {
 }
 
 #[test]
+fn both_sessions_use_the_backup_before_shell_startup() {
+    isolated("both_sessions_use_the_backup_before_shell_startup", None, |root| {
+        crate::prefs::set("theme_qt", true.into()).unwrap();
+        crate::prefs::load().unwrap();
+        let broken = "theme_qt = false\nfont = 42";
+        std::fs::write(crate::prefs::path(), broken).unwrap();
+        for (wm, ext) in [("hyprland", "lua"), ("niri", "kdl")] {
+            prepare(wm).unwrap();
+            let base = root.join(format!("digit/{wm}/digit/digit-base.{ext}"));
+            assert!(std::fs::read_to_string(base).unwrap().contains("qt6ct"), "{wm}");
+            assert_eq!(std::fs::read_to_string(crate::prefs::path()).unwrap(), broken);
+        }
+    });
+}
+
+#[test]
 fn nvidia_variables_require_opt_in_and_can_be_removed() {
     isolated(
         "nvidia_variables_require_opt_in_and_can_be_removed",

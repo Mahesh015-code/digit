@@ -4,8 +4,105 @@ pub fn path() -> PathBuf {
     gtk::glib::user_config_dir().join("digit/config.toml")
 }
 
+fn backup() -> PathBuf {
+    path().with_extension("toml.last-good")
+}
+
+type Loaded = (crate::config::Config, toml::Table);
+
+fn parse(bytes: &[u8]) -> Result<Loaded, String> {
+    let text = std::str::from_utf8(bytes).map_err(|_| "Invalid UTF-8 in config.toml".to_owned())?;
+    let invalid = |e: toml::de::Error| {
+        let line = e.span().map(|span| format!(" on line {}", text.as_bytes()[..span.start.min(text.len())].iter().filter(|&&b| b == b'\n').count() + 1)).unwrap_or_default();
+        format!("Invalid config.toml{line}")
+    };
+    Ok((toml::from_str(text).map_err(invalid)?, text.parse().map_err(invalid)?))
+}
+
+fn current(snapshot: bool) -> Option<Loaded> {
+    match std::fs::read(path()) {
+        Ok(bytes) => if let Ok(settings) = parse(&bytes) {
+            if snapshot && std::fs::read(backup()).ok().as_deref() != Some(&bytes) {
+                if let Err(e) = remember(&bytes) {
+                    eprintln!("digit: could not back up config.toml: {e}");
+                }
+            }
+            return Some(settings);
+        },
+        // A missing file is a fresh start, including an intentional reset.
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Some(Default::default()),
+        Err(_) => {}
+    }
+    parse(&std::fs::read(backup()).ok()?).ok()
+}
+
+fn remember(bytes: &[u8]) -> Result<(), String> {
+    let _lock = lock()?;
+    if std::fs::read(path()).map_err(|e| e.to_string())? == bytes {
+        crate::atomic::write_mode(&backup(), bytes, 0o600).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// Snapshot only on shell loads. Ordinary reads, including session generation, are read-only.
+pub fn load() -> Option<Loaded> {
+    current(true)
+}
+
 pub fn read() -> toml::Table {
-    std::fs::read_to_string(path()).ok().and_then(|t| t.parse::<toml::Table>().ok()).unwrap_or_default()
+    current(false).map(|(_, table)| table).unwrap_or_default()
+}
+
+fn status(file: PathBuf) -> &'static str {
+    match std::fs::read(file) {
+        Ok(bytes) if parse(&bytes).is_ok() => "valid",
+        Ok(_) => "invalid",
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => "missing",
+        Err(_) => "unreadable",
+    }
+}
+
+pub(crate) fn diagnostics() -> [(&'static str, &'static str); 2] {
+    [("config.toml", status(path())), ("config.toml.last-good", status(backup()))]
+}
+
+/// Bind a restore action to the two files the user was notified about.
+#[derive(Clone, PartialEq)]
+pub struct Recovery {
+    broken: Vec<u8>,
+    good: Vec<u8>,
+}
+
+impl Recovery {
+    pub fn available() -> Option<Self> {
+        let broken = std::fs::read(path()).ok()?;
+        let good = std::fs::read(backup()).ok()?;
+        if parse(&broken).is_ok() || parse(&good).is_err() || path().is_symlink() {
+            return None;
+        }
+        Some(Self { broken, good })
+    }
+
+    pub fn restore(&self) -> Result<(), String> {
+        use std::io::Write;
+        use std::os::unix::fs::OpenOptionsExt;
+        let _lock = lock()?;
+        if Self::available().as_ref() != Some(self) {
+            return Err("Settings changed. Check config.toml again.".into());
+        }
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
+        let archive = path().with_extension(format!("toml.broken-{stamp}"));
+        let mut file = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600)
+            .open(&archive).map_err(|e| e.to_string())?;
+        if let Err(e) = file.write_all(&self.broken).and_then(|()| file.sync_all()) {
+            let _ = std::fs::remove_file(archive);
+            return Err(e.to_string());
+        }
+        if std::fs::read(path()).ok().as_ref() != Some(&self.broken) || path().is_symlink() {
+            return Err("Settings changed. Check config.toml again.".into());
+        }
+        crate::atomic::write_mode(&path(), &self.good, 0o600).map_err(|e| e.to_string())
+    }
 }
 
 pub fn text(t: &toml::Table, key: &str, fallback: &str) -> String {
@@ -30,7 +127,7 @@ pub fn list(t: &toml::Table, key: &str) -> Vec<String> {
 /// doesn't parse, so a typo never gets every setting overwritten.
 fn for_writing() -> Result<toml::Table, String> {
     match std::fs::read_to_string(path()) {
-        Ok(text) => text.parse::<toml::Table>().map_err(|e| format!("{} has an error, so nothing was saved: {e}", path().display())),
+        Ok(text) => parse(text.as_bytes()).map(|(_, table)| table).map_err(|e| format!("{} has an error, so nothing was saved: {e}", path().display())),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(toml::Table::new()),
         Err(e) => Err(format!("{} could not be read, so nothing was saved: {e}", path().display())),
     }
@@ -43,15 +140,14 @@ pub fn problem() -> Option<String> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
         Err(e) => return Some(format!("Can't read config.toml: {e}")),
     };
-    text.parse::<toml::Table>().err().map(|e| {
-        let line = e.span().map(|span| format!(" on line {}", text.as_bytes()[..span.start.min(text.len())].iter().filter(|&&b| b == b'\n').count() + 1)).unwrap_or_default();
-        format!("Invalid config.toml{line}: {}", e.message())
-    })
+    parse(text.as_bytes()).err()
 }
 
 fn write(table: &toml::Table) -> Result<(), String> {
     let body = toml::to_string_pretty(table).map_err(|e| e.to_string())?;
-    crate::atomic::write(&path(), body).map_err(|e| e.to_string())
+    // A bad value supplied by a caller must not invalidate the next launch.
+    toml::from_str::<crate::config::Config>(&body).map_err(|_| "Invalid settings. Nothing was saved.".to_owned())?;
+    crate::atomic::write_mode(&path(), body.as_bytes(), 0o600).map_err(|e| e.to_string())
 }
 
 pub fn set(key: &str, value: toml::Value) -> Result<(), String> {
@@ -101,7 +197,7 @@ pub fn update_table(key: &str, change: impl FnOnce(&mut toml::Table)) -> Result<
     })
 }
 
-fn update(change: impl FnOnce(&mut toml::Table) -> bool) -> Result<(), String> {
+fn lock() -> Result<std::fs::File, String> {
     let file = path();
     if let Some(dir) = file.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
@@ -110,6 +206,11 @@ fn update(change: impl FnOnce(&mut toml::Table) -> bool) -> Result<(), String> {
     let lock = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false)
         .open(file.with_extension("toml.lock")).map_err(|e| e.to_string())?;
     lock.lock().map_err(|e| e.to_string())?;
+    Ok(lock)
+}
+
+fn update(change: impl FnOnce(&mut toml::Table) -> bool) -> Result<(), String> {
+    let _lock = lock()?;
     let mut table = for_writing()?;
     if change(&mut table) { write(&table) } else { Ok(()) }
 }
@@ -125,6 +226,60 @@ pub fn home(path: &str) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recovery_preserves_raw_files_and_rejects_stale_actions() {
+        use std::fs;
+        use std::os::unix::fs::PermissionsExt;
+        if std::env::var_os("DIGIT_RECOVERY_TEST").is_none() {
+            let root = std::env::temp_dir().join(format!("digit-recovery-{}", std::process::id()));
+            fs::create_dir(&root).unwrap();
+            let out = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "prefs::tests::recovery_preserves_raw_files_and_rejects_stale_actions", "--nocapture"])
+                .env("DIGIT_RECOVERY_TEST", "1").env("XDG_CONFIG_HOME", &root).output().unwrap();
+            fs::remove_dir_all(root).unwrap();
+            assert!(out.status.success(), "{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+            return;
+        }
+
+        assert!(load().unwrap().1.is_empty());
+        assert!(!backup().exists());
+        assert!(set("font", 42.into()).is_err());
+        assert!(!path().exists());
+        let good = "# keep this comment\nfont = 'Saved'\nhypr_tiling = 'master'\nextra = 123\n";
+        fs::create_dir_all(path().parent().unwrap()).unwrap();
+        fs::write(path(), good).unwrap();
+        assert_eq!(load().unwrap().0.font, "Saved");
+        assert_eq!(fs::metadata(backup()).unwrap().permissions().mode() & 0o777, 0o600);
+        for broken in [b"font = 42".as_slice(), b"font = [", b"font = \xff"] {
+            fs::write(path(), broken).unwrap();
+            assert_eq!(load().unwrap().0.font, "Saved");
+            assert_eq!(read()["hypr_tiling"].as_str(), Some("master"));
+            assert_eq!(diagnostics()[0].1, "invalid");
+            assert_eq!(diagnostics()[1].1, "valid");
+            assert!(set("font", "New".into()).is_err());
+            assert_eq!(fs::read(path()).unwrap(), broken);
+            let action = Recovery::available().unwrap();
+            fs::write(path(), "font = 'Fixed'").unwrap();
+            assert!(action.restore().is_err());
+            assert_eq!(read()["font"].as_str(), Some("Fixed"));
+            fs::write(path(), broken).unwrap();
+            action.restore().unwrap();
+            assert_eq!(fs::read_to_string(path()).unwrap(), good);
+            assert!(fs::read_dir(path().parent().unwrap()).unwrap().flatten().any(|entry| {
+                entry.file_name().to_string_lossy().starts_with("config.toml.broken-") && fs::read(entry.path()).unwrap() == broken
+            }));
+        }
+        fs::remove_file(path()).unwrap();
+        assert!(read().is_empty());
+        fs::write(path(), "font = 42").unwrap();
+        let stale = Recovery::available().unwrap();
+        fs::write(backup(), "font = false").unwrap();
+        assert!(load().is_none());
+        assert!(Recovery::available().is_none());
+        assert!(stale.restore().is_err());
+        assert_eq!(fs::read_to_string(path()).unwrap(), "font = 42");
+    }
 
     #[test]
     fn concurrent_writers_preserve_every_key() {

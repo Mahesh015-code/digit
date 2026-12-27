@@ -102,6 +102,7 @@ pub struct Report {
     graphics: Vec<String>,
     shell: &'static str,
     last_shell_crash: Option<ShellCrash>,
+    configuration: Checks,
     services: Checks,
     tools: Checks,
     optional: Checks,
@@ -138,6 +139,7 @@ pub fn collect() -> Report {
         graphics: crate::gpu::gpus().iter().map(|g| format!("{} {} ({})", g.vendor, g.name, g.driver).trim().to_owned()).collect(),
         shell: if connected { "reachable" } else { "unreachable" },
         last_shell_crash: ShellCrash::load(),
+        configuration: crate::prefs::diagnostics().into_iter().collect(),
         services: checks,
         tools: tools(&["digitctl", "digit-settings", "digit-files", "digit-snap", "digit-store", "slurp", "wtype", "playerctl"]),
         optional: tools(&["openrgb", "flatpak", "kdeconnect-cli"]),
@@ -164,7 +166,7 @@ impl Report {
         for d in &self.displays {
             let _ = writeln!(out, "Display: {}×{} at {}%", d.width, d.height, d.scale * 100.0);
         }
-        for (label, checks) in [("Services", &self.services), ("Programs", &self.tools), ("Optional programs", &self.optional)] {
+        for (label, checks) in [("Configuration", &self.configuration), ("Services", &self.services), ("Programs", &self.tools), ("Optional programs", &self.optional)] {
             let _ = writeln!(out, "\n{label}");
             for (item, state) in checks {
                 let _ = writeln!(out, "  {item:<20} {state}");

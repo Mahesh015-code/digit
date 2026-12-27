@@ -18,9 +18,7 @@ pub fn path() -> PathBuf {
     gtk::glib::user_config_dir().join("digit/config.toml")
 }
 
-pub fn read() -> toml::Table {
-    std::fs::read_to_string(path()).ok().and_then(|t| t.parse::<toml::Table>().ok()).unwrap_or_default()
-}
+pub use kit::prefs::read;
 
 pub fn get_str(t: &toml::Table, key: &str, fallback: &str) -> String {
     t.get(key).and_then(|v| v.as_str()).unwrap_or(fallback).to_string()

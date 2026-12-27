@@ -14,6 +14,7 @@ pub mod color;
 pub mod control;
 pub mod corners;
 pub mod distro;
+pub mod config;
 pub mod doctor;
 pub mod gpu;
 pub mod logo;
