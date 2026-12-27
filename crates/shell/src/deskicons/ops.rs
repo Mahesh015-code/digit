@@ -259,6 +259,7 @@ pub(super) fn paste(d: &Rc<RefCell<Desktop>>, pointer: (f64, f64)) {
 pub(super) fn select_all(d: &Rc<RefCell<Desktop>>) {
     let selected = surfaces()
         .iter()
+        .filter(|d| !crate::alone::away(&d.borrow().output))
         .flat_map(|d| {
             let d = d.borrow();
             d.items.iter().filter(|i| d.visible(i)).map(|i| i.data.name.clone()).collect::<Vec<_>>()

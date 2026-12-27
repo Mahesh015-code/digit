@@ -915,12 +915,35 @@ pub fn widget_buttons_moved() {
 fn leave_widget_buttons(d: &Rc<RefCell<Desktop>>) {
     let Ok(d) = d.try_borrow() else { return };
     let (Some(app), Some(surface)) = (d.app.upgrade(), d.window.surface()) else { return };
+    if crate::alone::away(&d.output) {
+        surface.set_input_region(Some(&gtk::cairo::Region::create()));
+        return;
+    }
     let (w, h) = (d.geometry.0, d.geometry.1);
     let region = gtk::cairo::Region::create_rectangle(&gtk::cairo::RectangleInt::new(0, 0, w, h));
-    for r in crate::deskcards::media_buttons(&app, &d.output, (w, h)).into_iter().chain(crate::deskcards::system_buttons(&app, &d.output, (w, h))).chain(crate::batterywidget::buttons(&app, &d.output, (w, h))).filter(|_| !crate::alone::away(&d.output)) {
+    for r in crate::deskcards::media_buttons(&app, &d.output, (w, h)).into_iter().chain(crate::deskcards::system_buttons(&app, &d.output, (w, h))).chain(crate::batterywidget::buttons(&app, &d.output, (w, h))) {
         let _ = region.subtract_rectangle(&gtk::cairo::RectangleInt::new(r.x.floor() as i32, r.y.floor() as i32, r.w.ceil() as i32 + 1, r.h.ceil() as i32 + 1));
     }
     surface.set_input_region(Some(&region));
+}
+
+/// The icons on the screen `output` leave it to the lyrics: whatever was going on with them ends,
+/// and nothing reaches them until they're back.
+pub fn hidden(output: &str) {
+    for d in surfaces().into_iter().filter(|d| d.borrow().output == output) {
+        preview::close(&d);
+        cancel_pending_drag(&d);
+        end_band(&d, true);
+        close_rename(&d, None);
+        release_surface(&d);
+        {
+            let mut state = d.borrow_mut();
+            state.hover = None;
+            let left = state.selected.iter().filter(|n| !state.positions.contains_key(*n)).cloned().collect();
+            state.select(left);
+        }
+        animate(&d);
+    }
 }
 
 fn desktop_window(monitor: &gdk::Monitor, mode: KeyboardMode) -> gtk::Window {
@@ -1041,6 +1064,7 @@ fn create_surface(
         }
     });
     controllers(&desktop, &paint);
+    crate::alone::join(&paint, &desktop.borrow().output);
     let theme = gtk::IconTheme::for_display(&paint.display());
     let weak = Rc::downgrade(&desktop);
     let handler = theme.connect_changed(move |_| {

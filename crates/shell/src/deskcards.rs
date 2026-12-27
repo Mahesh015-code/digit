@@ -399,12 +399,13 @@ pub(crate) fn top_margin(app: &App, output: &str, left: bool) -> i32 {
 
 /// Where the widgets that are out sit on a screen `screen` big, in its coordinates: their
 /// cards, or just what they draw when they have none (a card's padding would reach into the
-/// next row of icons and empty it). Desktop icons keep out of these.
+/// next row of icons and empty it). Desktop icons keep out of these, but not of the lyrics, which
+/// would take the middle of the screen from them.
 pub(crate) fn rects(app: &App, output: &str, screen: (i32, i32)) -> Vec<CardRect> {
-    named_rects(app, output, screen).into_iter().map(|(_, r)| r).collect()
+    named_rects(app, output, screen).into_iter().filter(|(name, _)| *name != "lyrics").map(|(_, r)| r).collect()
 }
 
-/// [`rects`], each with the name its widget's settings go under.
+/// [`rects`] and the lyrics', each with the name its widget's settings go under.
 pub(crate) fn named_rects(app: &App, output: &str, screen: (i32, i32)) -> Vec<(&'static str, CardRect)> {
     let prefs = app.prefs.borrow().clone();
     Kind::ALL

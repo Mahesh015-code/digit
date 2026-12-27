@@ -328,12 +328,12 @@ fn rows(d: &Rc<RefCell<Desktop>>, app: &Rc<App>, entries: Vec<MenuAction>, (x, y
         })
         .collect()
 }
-/// The menu bar's File menu for the desktop on `output`. Without desktop icons nothing that
-/// lands there would be seen, so only its folder is offered.
+/// The menu bar's File menu for the desktop on `output`. Without desktop icons, or while the
+/// lyrics hide them, nothing that lands there would be seen, so only its folder is offered.
 pub fn file_rows(app: &Rc<App>, output: &str) -> Vec<Row> {
     use MenuAction::*;
     let all = surfaces();
-    let Some(d) = all.iter().find(|d| d.borrow().output == output).or(all.first()) else {
+    let Some(d) = all.iter().find(|d| d.borrow().output == output).or(all.first()).filter(|d| !crate::alone::away(&d.borrow().output)) else {
         return vec![Row::item(OpenFolder.label(), || show_files(&desktop_folder()))];
     };
     // The menu bar's menus have no glyphs.

@@ -1494,7 +1494,7 @@ fn option_note(key: &str) -> &'static str {
     match key {
         "desktop_lyrics_online" => "Sends the song's title and artist to lrc.red, which has times for the words of many",
         "desktop_lyrics_beat" => "Words sway, turn and ripple with the beat, and get a little heavier when it's loud",
-        "desktop_lyrics_alone" => "The others on that screen fade away while a song with lyrics plays",
+        "desktop_lyrics_alone" => "Icons and the other widgets on that screen fade away while a song with lyrics plays",
         "desktop_lyrics_tiled" => "The words show only on workspaces without a tiled window",
         _ => "",
     }
@@ -1875,7 +1875,7 @@ const WIDGETS: [DeskWidget; 7] = [
         name: "Lyrics",
         places: &[("top_left", "top_left"), ("top_right", "top_right"), ("center", "center"), ("bottom_left", "bottom_left"), ("bottom_right", "bottom_right")],
         draw: draw_lyrics,
-        options: &[("desktop_lyrics_online", "Look up online", true), ("desktop_lyrics_beat", "Move with the music", true), ("desktop_lyrics_alone", "Hide other widgets", true), ("desktop_lyrics_tiled", "Hide with tiled windows", true)],
+        options: &[("desktop_lyrics_online", "Look up online", true), ("desktop_lyrics_beat", "Move with the music", true), ("desktop_lyrics_alone", "Hide desktop", true), ("desktop_lyrics_tiled", "Hide with tiled windows", true)],
         ink: "lyrics",
     },
 ];

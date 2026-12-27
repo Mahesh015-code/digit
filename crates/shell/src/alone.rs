@@ -1,5 +1,5 @@
-//! "Hide other widgets": while the Lyrics widget shows a song's words, the other desktop widgets
-//! of its screen fade away, and come back once there are none for a moment. Behind a fullscreen
+//! "Hide desktop": while the Lyrics widget shows a song's words, the desktop icons and the other
+//! widgets of its screen fade away, and come back once there are none for a moment. Behind a fullscreen
 //! app they all stay as last drawn, and catch up once it's gone.
 
 use crate::paint::Paint;
@@ -27,7 +27,7 @@ impl Screen {
     }
 }
 
-/// Another widget, on its screen.
+/// Another widget, or the desktop icons, on its screen.
 struct Widget {
     output: String,
     /// A fullscreen app is over it.
@@ -40,7 +40,7 @@ thread_local! {
     static WIDGETS: RefCell<Vec<Widget>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Whether the other widgets of the screen `output` are away: they take no clicks then.
+/// Whether the icons and other widgets of the screen `output` are away: they take no clicks then.
 pub fn away(output: &str) -> bool {
     SCREENS.with_borrow(|s| s.iter().any(|s| s.output == output && s.away()))
 }
@@ -49,7 +49,7 @@ fn seen(output: &str, now: i64) -> (f64, bool) {
     SCREENS.with_borrow(|s| s.iter().find(|s| s.output == output).map_or((1.0, true), |s| (s.seen.value(now).clamp(0.0, 1.0), s.seen.settled(now))))
 }
 
-/// `paint` is another widget on the screen `output`.
+/// `paint` is another widget, or the icons, on the screen `output`.
 pub fn join(paint: &Paint, output: &str) {
     ease(paint, output);
     WIDGETS.with_borrow_mut(|w| {
@@ -132,6 +132,9 @@ fn turn(output: &str, away: bool, on: bool) {
         }
         ease(&p, output);
         p.queue_draw();
+    }
+    if away {
+        crate::deskicons::hidden(output);
     }
     crate::deskicons::widget_buttons_moved();
 }

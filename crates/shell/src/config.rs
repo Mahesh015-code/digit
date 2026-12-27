@@ -153,7 +153,7 @@ pub struct Config {
     pub desktop_lyrics_online: bool,
     /// The words move with the music.
     pub desktop_lyrics_beat: bool,
-    /// The other widgets fade away while it shows a song's words. On unless turned off.
+    /// The desktop icons and other widgets fade away while it shows a song's words. On unless turned off.
     pub desktop_lyrics_alone: bool,
     /// It hides while the workspace shown has a tiled window. On unless turned off.
     pub desktop_lyrics_tiled: bool,
