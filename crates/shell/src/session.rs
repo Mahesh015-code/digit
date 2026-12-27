@@ -36,23 +36,83 @@ impl Act {
     }
 }
 
-async fn logind(method: &'static str, interactive: bool, require_lock: bool) {
-    let Ok(conn) = crate::bus::system().await else { return };
-    let Ok(m) = zbus::Proxy::new_owned(conn, "org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager").await else { return };
-    if require_lock && !crate::lock::confirmed() { return; }
-    let _ = m.call_method(method, &(interactive,)).await;
+async fn manager() -> zbus::Result<zbus::Proxy<'static>> {
+    let conn = crate::bus::system().await?;
+    zbus::Proxy::new_owned(conn, "org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager").await
+}
+
+async fn logind(method: &'static str) {
+    if let Ok(m) = manager().await {
+        let _ = m.call_method(method, &(true,)).await;
+    }
+}
+
+type Inhibitor = (String, String, String, String, u32, u32);
+
+fn sleep_blocker(list: &[Inhibitor]) -> Option<&str> {
+    list.iter().find(|(what, _, _, mode, _, _)| {
+        matches!(mode.as_str(), "block" | "block-weak") && what.split(':').any(|action| action == "sleep")
+    }).map(|(_, name, ..)| name.trim()).filter(|name| !name.is_empty())
+}
+
+// Ask before taking the lock. A delay inhibitor (including ours) is normal.
+async fn check_sleep(m: &zbus::Proxy<'_>, interactive: bool) -> Result<(), String> {
+    let can: String = m.call("CanSuspend", &()).await.map_err(sleep_error)?;
+    match can.as_str() {
+        "yes" => Ok(()),
+        "challenge" if interactive => Ok(()),
+        "inhibited" => {
+            let list: Vec<Inhibitor> = m.call("ListInhibitors", &()).await.unwrap_or_default();
+            Err(match sleep_blocker(&list) {
+                Some(name) => format!("Sleep blocked by {}", name.chars().filter(|c| !c.is_control()).take(28).collect::<String>()),
+                None => "Sleep blocked".into(),
+            })
+        }
+        _ => Err("Sleep unavailable".into()),
+    }
+}
+
+fn sleep_error(error: zbus::Error) -> String {
+    eprintln!("digit: suspend: {error}");
+    "Could not sleep".into()
+}
+
+async fn suspend(app: &Rc<App>, interactive: bool) -> Result<(), String> {
+    let m = manager().await.map_err(sleep_error)?;
+    check_sleep(&m, interactive).await?;
+    let required = app.prefs.borrow().lock_on_sleep;
+    if required && !crate::lock::ensure(app, std::time::Duration::from_secs(7)).await {
+        return Err("Sleep cancelled. Screen lock unavailable".into());
+    }
+    m.call_method("Suspend", &(interactive,)).await.map_err(sleep_error)?;
+    Ok(())
 }
 
 pub fn sleep(app: &Rc<App>, interactive: bool) {
     let app = app.clone();
     glib::spawn_future_local(async move {
-        let required = app.prefs.borrow().lock_on_sleep;
-        if required && !crate::lock::ensure(&app, std::time::Duration::from_secs(7)).await {
-            app.request(crate::app::Peek::Note { text: "Sleep cancelled. Screen lock unavailable".into() });
-            return;
+        if let Err(text) = suspend(&app, interactive).await && interactive {
+            if crate::lock::is_worker() {
+                crate::lock::sleep_failed(&text);
+            } else {
+                app.request(crate::app::Peek::Note { text });
+            }
         }
-        logind("Suspend", interactive, required).await;
     });
+}
+
+#[cfg(test)]
+mod sleep_tests {
+    use super::*;
+
+    #[test]
+    fn distinguishes_sleep_blocks_from_delay_and_unrelated_inhibitors() {
+        let entry = |what: &str, mode: &str| (what.into(), "Example".into(), String::new(), mode.into(), 0, 0);
+        let mut list = vec![entry("sleep", "delay"), entry("shutdown:idle", "block")];
+        assert_eq!(sleep_blocker(&list), None);
+        list.push(entry("shutdown:sleep", "block"));
+        assert_eq!(sleep_blocker(&list), Some("Example"));
+    }
 }
 
 pub fn run(app: &Rc<App>, act: Act) {
@@ -64,10 +124,10 @@ pub fn run(app: &Rc<App>, act: Act) {
             sleep(app, true);
         }
         Act::Restart => {
-            glib::spawn_future_local(logind("Reboot", true, false));
+            glib::spawn_future_local(logind("Reboot"));
         }
         Act::PowerOff => {
-            glib::spawn_future_local(logind("PowerOff", true, false));
+            glib::spawn_future_local(logind("PowerOff"));
         }
         Act::LogOut => {
             glib::spawn_future_local(async {

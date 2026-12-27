@@ -703,6 +703,12 @@ fn shake(column: &gtk::Box) {
 
 pub(crate) fn is_worker() -> bool { process::worker() }
 
+pub(crate) fn sleep_failed(text: &str) {
+    if STATE.with_borrow(|s| s.as_ref().is_some_and(|st| !st.busy)) {
+        each(|f| f.status.set_text(text));
+    }
+}
+
 pub(crate) fn sleep_changed(going: bool) {
     SLEEPING.set(going);
     SLEEP_EPOCH.set(SLEEP_EPOCH.get().wrapping_add(1));
