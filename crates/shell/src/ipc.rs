@@ -78,7 +78,7 @@ async fn focused_output() -> Option<String> {
     gio::spawn_blocking(kit::wm::focused_output).await.ok().flatten()
 }
 
-const HELP: &str = "mode [list|status|set NAME [--duration 2h]|toggle [NAME]|off|wallpaper NAME] | open | close | toggle | tray | phone | notch edit | note <words> | dnd [on|off|toggle|status] | night [on|off|toggle|status] | awake [on|off|toggle|status] | power [status|next|saver|balanced|performance] | volume [up|down|mute|<0-150>] | mic | brightness up|down | screenshot | pick | lock [preview] | session | control [sound|modes] | spaces | clipboard | settings | launcher [text] | menu <logo|app|window|date|N|traymenu N> | dock show|hide|toggle | trash-fly <pid> <x> <y> <size> [icon...] | layout <name> | wallpaper <image> | demo <peek> | gamebar [toggle|open|close|status] | record [panel|start|stop|toggle|pause|replay [on|off|toggle]|replay-save [seconds]|stream [on|off|toggle]|settings|status] | status | key <action>";
+const HELP: &str = "mode [list|status|set NAME [--duration 2h]|toggle [NAME]|off|wallpaper NAME] | open | close | toggle | tray | phone | notch edit | note <words> | dnd [on|off|toggle|status] | night [on|off|toggle|status] | awake [on|off|toggle|status] | power [status|next|saver|balanced|performance] | volume [up|down|mute|<0-150>] | mic | brightness up|down | screenshot | pick | lock [preview] | session | control [sound|modes] | spaces | clipboard | settings | launcher [text] | menu <logo|app|window|date|N|traymenu N> | dock show|hide|toggle | trash-fly <pid> <x> <y> <size> [icon...] | layout <name> | wallpaper <image> | wallpaper-on <output> <image> | demo <peek> | gamebar [toggle|open|close|status] | record [panel|start|stop|toggle|pause|replay [on|off|toggle]|replay-save [seconds]|stream [on|off|toggle]|settings|status] | status | key <action>";
 
 async fn handle(app: &Rc<App>, words: &[String]) -> String {
     let verb = words.first().map(String::as_str).unwrap_or("");
@@ -290,6 +290,23 @@ async fn handle(app: &Rc<App>, words: &[String]) -> String {
         }
         "launcher" => {
             crate::launcher::show(app, &words[1..].join(" "));
+            "ok".into()
+        }
+        "wallpaper-on" if words.len() == 3 => {
+            if !app.cfg.wallpaper { return "Wallpaper is disabled".into(); }
+            let path = words[2].clone();
+            if !kit::wallfocus::is_image(std::path::Path::new(&path)) || path.chars().any(char::is_control) {
+                return "Unsupported wallpaper".into();
+            }
+            let file = path.clone();
+            if !gio::spawn_blocking(move || std::path::Path::new(&file).is_file() && crate::stash::master(&file, &[(32, 32)]).is_some()).await.unwrap_or(false) {
+                return "Could not open image".into();
+            }
+            let Some(monitor) = crate::screens::for_output(Some(&words[1])) else { return "No display available".into() };
+            if !app.wallpapers.commit(path, &kit::screens::name(&monitor)) {
+                return "Could not save wallpaper".into();
+            }
+            crate::retheme(app);
             "ok".into()
         }
         "wallpaper" => {

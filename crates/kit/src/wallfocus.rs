@@ -3,6 +3,10 @@
 //! 0.5, 0.5 is the middle, 0 the top or left edge and 1 the bottom or right edge. Settings writes
 //! it and the shell reads it, so the key, the default and the maths live here.
 
+pub fn is_image(p: &std::path::Path) -> bool {
+    p.extension().and_then(|e| e.to_str()).is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "jpg" | "jpeg" | "png" | "webp" | "avif" | "jxl" | "bmp" | "tif" | "tiff"))
+}
+
 /// The table in the preferences: one focus per connector, and one for a wallpaper that spans.
 pub const KEY: &str = "wallpaper_focus";
 /// The key of a wallpaper spanning all screens.

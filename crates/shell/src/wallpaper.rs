@@ -54,16 +54,12 @@ pub fn used() -> Vec<String> {
         .collect()
 }
 
-pub fn is_image(p: &std::path::Path) -> bool {
-    p.extension().and_then(|e| e.to_str()).is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "jpg" | "jpeg" | "png" | "webp" | "avif" | "jxl" | "bmp" | "tif" | "tiff"))
-}
-
 pub fn listed(dir: &std::path::Path) -> Vec<String> {
     let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
     let mut files: Vec<(std::time::SystemTime, String)> = entries
         .flatten()
         .map(|e| e.path())
-        .filter(|p| p.is_file() && is_image(p))
+        .filter(|p| p.is_file() && kit::wallfocus::is_image(p))
         .map(|p| (std::fs::metadata(&p).and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH), p.to_string_lossy().into_owned()))
         .collect();
     files.sort_by(|a, b| b.0.cmp(&a.0));

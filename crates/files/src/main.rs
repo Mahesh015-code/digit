@@ -15,6 +15,7 @@ mod tabs;
 mod thumbs;
 mod tools;
 mod unpack;
+mod wallpaper;
 
 /// Runs the test `name` in a process of its own, and says whether this is that process. GTK
 /// belongs to one thread and tests run on many, so each one that starts GTK does it alone.
@@ -802,6 +803,13 @@ fn actions(window: &gtk::ApplicationWindow) {
             ops::open_with(p.selected().into_iter().filter(|i| !pane::is_dir(i)).collect());
         }
     });
+    let wallpaper = gio::SimpleAction::new("set-wallpaper", Some(glib::VariantTy::STRING));
+    wallpaper.connect_activate(|_, target| {
+        if let Some(path) = target.and_then(glib::Variant::str) {
+            wallpaper::set(path.to_owned());
+        }
+    });
+    window.add_action(&wallpaper);
     action(window, "open-tab", || {
         if let Some(p) = active() {
             for i in p.selected().iter().filter(|i| pane::is_dir(i)) {
@@ -1125,6 +1133,9 @@ pub fn menu(p: &Rc<Pane>, at: Option<(f64, f64)>, items: bool) {
                 m.push(act("tab", "Open in New Tab", "win.open-tab"));
             }
             m.push(act("visibility", "Quick Look", "win.look"));
+            if let Some(path) = wallpaper::candidate(&picked) && wallpaper::running() {
+                m.push(act_with("wallpaper", "Set as Wallpaper", "win.set-wallpaper", path.to_variant()));
+            }
             m.push(Item::Sep);
             m.push(act("content_cut", "Cut", "win.cut"));
             m.push(act("content_copy", "Copy", "win.copy"));

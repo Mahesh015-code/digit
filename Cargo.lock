@@ -264,6 +264,7 @@ dependencies = [
  "libc",
  "pulldown-cmark",
  "rustix",
+ "serde_json",
  "toml",
 ]
 
