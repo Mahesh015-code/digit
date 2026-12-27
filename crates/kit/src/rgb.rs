@@ -8,8 +8,6 @@ const KEY: &str = "rgb_lighting";
 pub const LOGIN: &str = "rgb_on_login";
 /// RGB lighting is off until turned on in Settings; nothing runs OpenRGB before that.
 pub const ENABLED: &str = "rgb_enabled";
-/// Digit keeps OpenRGB's local server running, so each change skips a hardware scan.
-pub const SERVER: &str = "rgb_server";
 /// The user service Digit starts the server as. Only this one is ever stopped.
 const UNIT: &str = "digit-openrgb.service";
 const PORT: u16 = 6742;
@@ -61,7 +59,8 @@ async fn systemd(args: &[&str]) -> Result<(), String> {
     Err(err.as_deref().and_then(|e| e.lines().last()).unwrap_or("systemd failed").chars().take(160).collect())
 }
 
-/// Starts the server as a user service of its own, not a child of Digit, unless one runs.
+/// Starts the server as a user service of its own, not a child of Digit, unless one runs. It
+/// runs for as long as RGB lighting is on: each change then skips a hardware scan.
 pub async fn start_server() -> Result<(), String> {
     if server_running() { return Ok(()) }
     let program = glib::find_program_in_path(crate::optional::OPENRGB.program).ok_or("OpenRGB isn't installed")?;

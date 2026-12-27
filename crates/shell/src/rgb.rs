@@ -1,4 +1,4 @@
-//! Respond to palette changes without keeping OpenRGB or a polling loop running. Nothing here
+//! Keep OpenRGB's server running and respond to palette changes, without a polling loop. Nothing here
 //! runs until RGB lighting is turned on in Settings.
 use gtk::glib;
 use std::cell::{Cell, RefCell};
@@ -13,13 +13,11 @@ pub fn start() {
     ACCENT.with(|last| last.replace(Some(kit::rgb::accent())));
     let prefs = kit::prefs::read();
     if !kit::rgb::enabled() || !kit::optional::present(&kit::optional::OPENRGB) { return }
-    if kit::prefs::flag(&prefs, kit::rgb::SERVER, false) {
-        glib::spawn_future_local(async {
-            if let Err(e) = kit::rgb::start_server().await {
-                eprintln!("digit: OpenRGB server: {e}");
-            }
-        });
-    }
+    glib::spawn_future_local(async {
+        if let Err(e) = kit::rgb::start_server().await {
+            eprintln!("digit: OpenRGB server: {e}");
+        }
+    });
     if kit::prefs::flag(&prefs, kit::rgb::LOGIN, false) {
         schedule(true);
     }

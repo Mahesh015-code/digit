@@ -141,10 +141,10 @@ user. If a device is missing, check whether `openrgb --list-detailed` sees it
 with your normal account, then select **Refresh**.
 
 Without a server, every OpenRGB call scans the hardware first, which can take
-seconds. **OpenRGB server** keeps a local server running
+seconds. While RGB lighting is on, Digit keeps a local server running
 (`openrgb --server --server-host 127.0.0.1`) so changes reach the lights at once.
 Digit starts it as its own user service, `digit-openrgb.service`, not as a child
-of the shell, and starts it again when you log in. Turning the option or RGB
+of the shell, and starts it again when you log in. Turning RGB
 lighting off stops only that service. A server you started yourself is used
 as it is and left running.
 

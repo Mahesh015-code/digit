@@ -6,7 +6,7 @@ use std::collections::VecDeque;
 use std::rc::Rc;
 
 /// The RGB lighting part of Accessories: a switch, and while it's on, OpenRGB's devices,
-/// its server, the lighting and its profiles.
+/// the lighting and its profiles.
 pub fn section(body: &gtk::Box) {
     let card = desktop::section(body, "RGB lighting");
     let (row, end) = ui::row(Some("colors"), "RGB lighting", "Control device lights with OpenRGB. Effects vary by device");
@@ -61,14 +61,14 @@ fn content(tools: &gtk::Box, more: &gtk::Box) {
         }
     });
     tools.append(&row);
-    server_row(tools);
-    let serving = prefs::get_bool(&prefs::read(), rgb::SERVER, false);
     let (tools, weak) = (tools.clone(), more.downgrade());
     glib::spawn_future_local(async move {
         // The server scans once as it starts; the list below then comes from it.
-        if serving && let Err(e) = rgb::start_server().await {
+        if let Err(e) = rgb::start_server().await {
             eprintln!("digit-settings: OpenRGB server: {e}");
         }
+        // Switched off while it started: the stop may have come too early for it.
+        if !rgb::enabled() { rgb::stop_server().await; }
         let found = rgb::scan().await;
         // Switched off, or off and on again, while it scanned: what it found belongs to no one.
         let Some(more) = weak.upgrade() else { return };
@@ -92,32 +92,6 @@ fn content(tools: &gtk::Box, more: &gtk::Box) {
         if !devices.is_empty() { editor(&more, devices); }
         profile_rows(&more, profiles);
     });
-}
-
-/// Keeps OpenRGB's server running, so a change reaches the lights without a hardware scan.
-fn server_row(card: &gtk::Box) {
-    let on = prefs::get_bool(&prefs::read(), rgb::SERVER, false);
-    let sub = if !on && rgb::server_running() {
-        "Running already, started outside Digit"
-    } else {
-        "Lights change at once instead of after a scan. Digit starts it when you log in"
-    };
-    let (row, end) = ui::row(Some("bolt"), "OpenRGB server", sub);
-    let switch = ui::Switch::new();
-    switch.set_valign(gtk::Align::Center);
-    ui::bind_switch(&switch, on, |on| {
-        if !desktop::save(rgb::SERVER, on.into()) { return false }
-        glib::spawn_future_local(async move {
-            if on {
-                if let Err(e) = rgb::start_server().await { ui::fail(&format!("Couldn't start the OpenRGB server. {e}")); }
-            } else {
-                rgb::stop_server().await;
-            }
-        });
-        true
-    });
-    end.append(&switch);
-    card.append(&row);
 }
 
 fn picker(card: &gtk::Box, icon: &str, title: &str, sub: &str, options: &[String], index: usize) -> gtk::DropDown {
