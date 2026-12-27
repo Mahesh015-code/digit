@@ -182,9 +182,9 @@ fn step(index: usize, t: &toml::Table) -> gtk::Widget {
             page.append(&header("notch", "Pick your notch", "The notch shows the time, music, calls and notifications. Choose how it sits on the screen."));
             page.append(&styles(t));
             let card = ui::card();
-            crate::desktop::toggle(&card, "menu", "App menus", "The focused app's name and menus at the top left", "menubar", prefs::get_bool(t, "menubar", true));
-            choice(&card, "blur_on", "Menu bar backdrop", "A soft shadow on the wallpaper, frosted glass, or nothing", "menubar_look", &[("shadow", "Shadow"), ("glass", "Glass"), ("clear", "Clear")], &prefs::get_str(t, "menubar_look", "shadow"));
-            choice(&card, "call", "Call activity", "A live pill with the call timer while an app uses the microphone", "notch_call", &[("voice", "Voice and video apps"), ("any", "Any app using the microphone"), ("off", "Off")], &prefs::get_str(t, "notch_call", "voice"));
+            crate::desktop::toggle(&card, "menu", "App menus", "The focused app's name and menus", "menubar", prefs::get_bool(t, "menubar", true));
+            choice(&card, "blur_on", "Menu bar backdrop", "", "menubar_look", &[("shadow", "Shadow"), ("glass", "Glass"), ("clear", "Clear")], &prefs::get_str(t, "menubar_look", "shadow"));
+            choice(&card, "call", "Call activity", "A timer while an app uses the microphone", "notch_call", &[("voice", "Voice and video apps"), ("any", "Any app using the microphone"), ("off", "Off")], &prefs::get_str(t, "notch_call", "voice"));
             page.append(&card);
         }
         2 => {
@@ -207,7 +207,7 @@ fn step(index: usize, t: &toml::Table) -> gtk::Widget {
             b.connect_clicked(|_| spawn(&["digitctl", "key", "wallpaper"]));
             end.append(&b);
             card.append(&row);
-            let (row, end) = ui::row(Some("palette"), "Color scheme", "How colors are derived from the wallpaper");
+            let (row, end) = ui::row(Some("palette"), "Color scheme", "");
             let current = kit::theme::load().map(|t| t.scheme).unwrap_or_else(|| prefs::get_str(t, "scheme", "content"));
             let schemes: Vec<&str> = kit::theme::SCHEMES.to_vec();
             let pick = kit::ui::dropdown(&schemes, schemes.iter().position(|s| *s == current).unwrap_or(0) as u32);
@@ -224,19 +224,19 @@ fn step(index: usize, t: &toml::Table) -> gtk::Widget {
             page.append(&header("dock_to_bottom", "Your dock", "Pinned and running apps. Right-click an icon for windows, Keep in Dock and Quit."));
             let card = ui::card();
             choice(&card, "side_navigation", "Position", "", "dock_side", &[("bottom", "Bottom"), ("left", "Left"), ("right", "Right")], &prefs::get_str(t, "dock_side", "bottom"));
-            choice(&card, "visibility", "Visibility", "Auto-hide reveals it when the pointer touches the edge", "dock_mode", &[("on", "Always shown"), ("autohide", "Auto-hide"), ("smart", "Hide when windows are open"), ("off", "Off")], &prefs::get_str(t, "dock_mode", "smart"));
+            choice(&card, "visibility", "Visibility", "", "dock_mode", &[("on", "Always shown"), ("autohide", "Auto-hide"), ("smart", "Hide when windows are open"), ("off", "Off")], &prefs::get_str(t, "dock_mode", "smart"));
             choice(&card, "style", "Icon style", "", "dock_icons", &[("light", "Big Sur"), ("graphite", "Big Sur graphite"), ("mono", "Mono"), ("tinted", "Tinted"), ("native", "Original")], &prefs::get_str(t, "dock_icons", "light"));
             slider(&card, "zoom_in", "Magnification", "1.0 turns it off", "dock_magnify", (1.0, 2.0, 0.05), prefs::get_f64(t, "dock_magnify", 1.5), 1.5, 2);
-            crate::desktop::toggle(&card, "fullscreen", "Edges over fullscreen apps", "Let the dock, workspaces and Control Center open from screen edges while a game or video is fullscreen", "fullscreen_edges", prefs::get_bool(t, "fullscreen_edges", false));
+            crate::desktop::toggle(&card, "fullscreen", "Edges over fullscreen apps", "The dock, workspaces and Control Center", "fullscreen_edges", prefs::get_bool(t, "fullscreen_edges", false));
             page.append(&card);
         }
         5 => {
             page.append(&header("light_mode", "Comfort and safety", "Gentle on your eyes in the evening, locked when you step away."));
             let card = ui::card();
-            choice(&card, "light_mode", "Night Light", "Warmer colors in the evening", "night_light", &[("off", "Off"), ("sunset", "Sunset to sunrise"), ("schedule", "20:00 to 07:00"), ("always", "Always on")], &prefs::get_str(t, "night_light", "off"));
-            slider(&card, "lock_clock", "Lock after idle", "Minutes. 0 never locks on its own", "idle_lock", (0.0, 60.0, 1.0), prefs::get_f64(t, "idle_lock", 0.0), 0.0, 0);
+            choice(&card, "light_mode", "Night Light", "", "night_light", &[("off", "Off"), ("sunset", "Sunset to sunrise"), ("schedule", "20:00 to 07:00"), ("always", "Always on")], &prefs::get_str(t, "night_light", "off"));
+            slider(&card, "lock_clock", "Lock after idle", "Minutes. 0 is never", "idle_lock", (0.0, 60.0, 1.0), prefs::get_f64(t, "idle_lock", 0.0), 0.0, 0);
             slider(&card, "monitor", "Turn off displays", "Minutes without input", "idle_off", (0.0, 60.0, 1.0), prefs::get_f64(t, "idle_off", 10.0), 10.0, 0);
-            crate::desktop::toggle(&card, "lock", "Lock before sleep", "Waking up asks for your password", "lock_on_sleep", prefs::get_bool(t, "lock_on_sleep", true));
+            crate::desktop::toggle(&card, "lock", "Lock before sleep", "Waking needs your password", "lock_on_sleep", prefs::get_bool(t, "lock_on_sleep", true));
             choice(&card, "schedule", "Desktop clock", "", "desktop_widget", &[("off", "Off"), ("left", "Top left"), ("center", "Center")], &prefs::get_str(t, "desktop_widget", "off"));
             page.append(&card);
         }

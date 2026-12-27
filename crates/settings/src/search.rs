@@ -40,6 +40,59 @@ fn page_words(page: &str) -> &'static str {
     }
 }
 
+/// Words for rows whose name doesn't have what one may look them up by.
+fn row_words(title: &str) -> &'static str {
+    match title {
+        "Accent" => "buttons switches highlights color",
+        "App icon style" => "big sur original dock grid",
+        "Style" => "notch dynamic island bar pill",
+        "Color scheme" => "wallpaper colors palette",
+        "Shell surfaces" | "App surfaces" => "background black graphite tinted",
+        "Open Settings as a window" | "Open it as a window" => "overlay ordinary",
+        "Smooth scrolling" => "mouse wheel glide",
+        "Smooth caret" => "cursor spotlight typing blink",
+        "Widget animations" => "clock digits roll rings",
+        "Unlock animation" => "lock screen wallpaper clock",
+        "Reduce motion" => "animations off",
+        "Compositor animations" => "opening closing switching",
+        "Dock movement" | "App grid pages" | "Notification list" | "Screenshot selection" => "animation glide motion",
+        "Startup sound" => "notes music chime",
+        "Trash" => "deleted files recycle bin",
+        "Recent files" => "stack last used",
+        "Notification badges" => "unread counts",
+        "Apps button" => "launcher app grid",
+        "Window placement" => "free floating tiled columns drag maximize half snap",
+        "Window layouts" => "halves thirds corners snap",
+        "Call activity" => "live pill voice discord",
+        "Block idle microphone" => "mute privacy listening call mic",
+        "Open on hover" => "expand notch pointer",
+        "Volume and brightness over fullscreen apps" => "game video osd low battery",
+        "Media players" => "now playing media keys music",
+        "App menus" => "global menu top left",
+        "Menu bar backdrop" => "shadow glass clear blur frosted",
+        "Hide on an empty desktop" => "autohide no windows",
+        "System tray icons" => "discord steam",
+        "Notch layout" | "Control Center layout" => "buttons sections tabs order edit",
+        "Lock after idle" | "Turn off displays" | "Sleep after idle" | "Turn off displays on battery" | "Sleep on battery" => "minutes without input inactive timeout dim suspend",
+        "Lock before sleep" => "password suspend",
+        "Night Light" => "warm evening eyes blue",
+        "Warmth" => "color temperature night",
+        "Weather city" => "location forecast widget",
+        "Desktop icons" => "folder files wallpaper",
+        "Music glow" => "visualizer edges colors",
+        "Snowfall" => "winter flakes",
+        "Mark-up editor" => "annotate window overlay",
+        "Also save copies" => "file screenshot clipboard",
+        "Magnifier" => "loupe pixel zoom coordinates",
+        "Focus follows the mouse" => "pointer keyboard hover",
+        "Layout" => "tiling dwindle master",
+        "Gaps" => "space between windows edges",
+        "Allow tearing" => "vsync latency frames",
+        "Direct scanout" => "latency lag display",
+        _ => "",
+    }
+}
+
 fn fold(s: &str) -> String {
     s.to_lowercase()
 }
@@ -99,7 +152,8 @@ fn walk(w: &gtk::Widget, page: &'static str, section: &mut String, out: &mut Vec
         } else if c.has_css_class("row") {
             let (icon, title, sub) = read_row(&c);
             if !title.is_empty() {
-                out.push(Hit { page, section: section.clone(), title, sub, icon, keys: String::new() });
+                let keys = row_words(&title).into();
+                out.push(Hit { page, section: section.clone(), title, sub, icon, keys });
             }
         } else {
             walk(&c, page, section, out);

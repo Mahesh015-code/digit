@@ -42,7 +42,7 @@ pub fn build() -> gtk::Widget {
 
     body.append(&ui::heading("New mode"));
     let card = ui::card();
-    let (row, end) = ui::row(Some("add"), "Add a mode", "It starts empty and changes nothing until you set it up");
+    let (row, end) = ui::row(Some("add"), "Add a mode", "");
     let add = ui::button("Add", "accent");
     end.append(&add);
     card.append(&row);
@@ -50,7 +50,7 @@ pub fn build() -> gtk::Widget {
 
     body.append(&ui::heading("Menu bar"));
     let card = ui::card();
-    let (row, end) = ui::row(Some("toolbar"), "Show the active mode", "Its icon sits beside the status icons");
+    let (row, end) = ui::row(Some("toolbar"), "Show the active mode", "");
     let indicator = ui::Switch::new();
     indicator.set_valign(gtk::Align::Center);
     let shown = Modes::read(&kit::prefs::read()).map_or(true, |m| m.indicator);
@@ -357,11 +357,11 @@ fn editor(state: &Rc<State>, content: &gtk::Box, head: &gtk::Box, name: &Name, w
 
     group(content, "While it's on");
     tri(content, name, "do_not_disturb_on", "Do not disturb", m.dnd, |m, v| m.dnd = v);
-    app_list(content, &apps, "notifications_active", "Allow notifications from", "They still show during Do not disturb", &m.allow, name, |m, v| m.allow = v);
+    app_list(content, &apps, "notifications_active", "Allow notifications from", "Even during Do not disturb", &m.allow, name, |m, v| m.allow = v);
     tri(content, name, "coffee", "Keep awake", m.awake, |m, v| m.awake = v);
     tri(content, name, "nightlight", "Night Light", m.night, |m, v| m.night = v);
     power(content, name, m.power.as_deref());
-    let (row, end) = ui::row(Some("dock_to_bottom"), "Own Dock favorites", "Starts from your Dock; pins you change while it's on stay with this mode");
+    let (row, end) = ui::row(Some("dock_to_bottom"), "Own Dock favorites", "Pins you change while it's on stay with this mode");
     let sw = ui::Switch::new();
     sw.set_valign(gtk::Align::Center);
     let mine = name.clone();
@@ -445,7 +445,7 @@ fn editor(state: &Rc<State>, content: &gtk::Box, head: &gtk::Box, name: &Name, w
     ui::bind_entry(&wifi, |_| Ok(()), move |text| change(&mine, |m| m.triggers.wifi = text.to_string()));
     end.append(&wifi);
     content.append(&row);
-    app_list(content, &apps, "apps", "While an app is open", "Any of these, with a window", &t.apps, name, |m, v| m.triggers.apps = v);
+    app_list(content, &apps, "apps", "While an app is open", "", &t.apps, name, |m, v| m.triggers.apps = v);
 }
 
 /// Default, On or Off for one of the shell's switches.

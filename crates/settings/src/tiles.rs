@@ -219,6 +219,14 @@ pub fn block() -> gtk::Box {
     b
 }
 
+/// What a row says under its name.
+pub fn detail(sub: &str) -> gtk::Label {
+    let s = kit::ui::text(sub, "sub");
+    s.set_wrap(true);
+    s.set_wrap_mode(pango::WrapMode::WordChar);
+    s
+}
+
 /// A row: its icon, its name over what it does, and its controls at the end.
 pub fn row(icon: Option<&str>, name: &str, sub: &str) -> (gtk::Box, gtk::Box) {
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 0);
@@ -239,10 +247,7 @@ pub fn row(icon: Option<&str>, name: &str, sub: &str) -> (gtk::Box, gtk::Box) {
     n.set_lines(2);
     col.append(&n);
     if !sub.is_empty() {
-        let s = kit::ui::text(sub, "sub");
-        s.set_wrap(true);
-        s.set_wrap_mode(pango::WrapMode::WordChar);
-        col.append(&s);
+        col.append(&detail(sub));
     }
     row.append(&col);
     let end = gtk::Box::new(gtk::Orientation::Horizontal, 8);

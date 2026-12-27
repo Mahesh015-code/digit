@@ -196,6 +196,13 @@ fn settings_controls_and_dialogs() {
         let (at, (x, y)) = (pick.compute_bounds(&row).unwrap(), list.offset());
         assert_eq!(((at.x() + at.width()) as i32 + x, (at.y() + at.height()) as i32 + y), (row.width(), row.height() + 6));
     }
+    // A row without a subtitle gets one while something else turns it off.
+    let (row, _) = ui::row(None, "Name", "");
+    let said = |row: &gtk::Box| crate::desktop::sub_label(row.upcast_ref()).filter(|l| l.get_visible()).map(|l| l.text().to_string());
+    for why in [Some("Off while Reduce motion is on"), None, Some("Off while Reduce effects is on")] {
+        crate::desktop::say_controlled(&row, why, "");
+        assert_eq!((said(&row).as_deref(), row.is_sensitive()), (why, why.is_none()));
+    }
     // In a list the row may do something else.
     let list = ui::list();
     let (row, end) = ui::row(None, "Name", "");
@@ -598,7 +605,6 @@ fn recording_page_tracks_optional_recorder_and_indexes_rows() {
     let shortcuts = widgets(*settings.last().unwrap());
     assert_eq!(shortcuts.iter().filter(|w| w.has_css_class("row")).count(), 1);
     assert!(shortcuts.iter().filter_map(|w| w.downcast_ref::<gtk::Label>()).any(|l| l.has_css_class("name") && l.text() == "Shortcuts"));
-    assert!(shortcuts.iter().filter_map(|w| w.downcast_ref::<gtk::Label>()).any(|l| l.text() == "Start, stop, pause and replay recordings with keys"));
     let buttons: Vec<_> = shortcuts.iter().filter_map(|w| w.downcast_ref::<gtk::Button>()).collect();
     assert_eq!(buttons.len(), 1);
     assert_eq!(buttons[0].label().as_deref(), Some("Change…"));

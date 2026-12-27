@@ -662,7 +662,7 @@ impl Sheet {
 }
 
 pub fn build() -> gtk::Widget {
-    let (scroll, body) = ui::page("Displays", "Drag screens to arrange them, then choose resolution, refresh rate, scale and rotation. New settings undo themselves after 15 seconds unless you keep them.");
+    let (scroll, body) = ui::page("Displays", "New settings undo themselves after 15 seconds unless you keep them.");
     if let Some(kind) = kit::setup::kind().filter(|_| !kit::setup::installed()) {
         crate::desktop::session_notice(&body, kind);
         crate::desktop::night_light(&body, &crate::prefs::read());
@@ -808,7 +808,7 @@ pub fn build() -> gtk::Widget {
             });
             end.append(&pick);
             detail.append(&row);
-            let (row, end) = ui::row(Some("zoom_in"), "Scale", "Bigger text and controls at higher values");
+            let (row, end) = ui::row(Some("zoom_in"), "Scale", "");
             let (s2, a2, r2) = (st.clone(), area.clone(), refill.clone());
             let i = st.borrow().pick;
             let selected = st.clone();
@@ -836,7 +836,7 @@ pub fn build() -> gtk::Widget {
             detail.append(&row);
             if st.borrow().wm == Wm::Hypr {
                 // Applied with the rest, so a display that can't take it comes back by itself.
-                let (row, end) = ui::row(Some("palette"), "10-bit color", "Smoother gradients and the full range of wide-color content. Some capture apps may not support it");
+                let (row, end) = ui::row(Some("palette"), "10-bit color", "Some capture apps may not support it");
                 let sw = ui::Switch::new();
                 sw.set_active(o.ten_bit);
                 sw.set_valign(gtk::Align::Center);

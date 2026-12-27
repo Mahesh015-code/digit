@@ -27,7 +27,7 @@ thread_local! {
 }
 
 pub fn build() -> gtk::Widget {
-    let (scroll, body) = ui::page("Bluetooth", "Choose an adapter, then find, pair and connect devices with it.");
+    let (scroll, body) = ui::page("Bluetooth", "");
     body.append(&ui::heading("Adapter"));
     let adapter = ui::card();
     body.append(&adapter);
@@ -199,7 +199,7 @@ fn adapter_card(page: &Rc<Page>, snap: &Snapshot, pick: Option<&Adapter>) {
     }
     page.adapter.append(&row);
     let path = a.path.clone();
-    switch(&page.adapter, "power_settings_new", "Power", "Turn this adapter on or off", a.powered, true, move |on| {
+    switch(&page.adapter, "power_settings_new", "Power", "", a.powered, true, move |on| {
         let path = path.clone();
         glib::spawn_future_local(async move {
             let Ok(conn) = kit::pk::system().await else { return };
@@ -209,7 +209,7 @@ fn adapter_card(page: &Rc<Page>, snap: &Snapshot, pick: Option<&Adapter>) {
         });
     });
     let path = a.path.clone();
-    switch(&page.adapter, "visibility", "Visible", "Let other devices find this computer", a.discoverable, a.powered, move |on| {
+    switch(&page.adapter, "visibility", "Visible", "", a.discoverable, a.powered, move |on| {
         let path = path.clone();
         glib::spawn_future_local(async move {
             let Ok(conn) = kit::pk::system().await else { return };

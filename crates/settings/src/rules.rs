@@ -14,7 +14,7 @@ type Rules = Rc<RefCell<Vec<Rule>>>;
 type Open = Rc<RefCell<Vec<bool>>>;
 
 pub fn build() -> gtk::Widget {
-    let (scroll, body) = ui::page("Window rules", "How chosen apps' windows open. A rule matches an app, and optionally words in the window's title.");
+    let (scroll, body) = ui::page("Window rules", "A rule matches an app, and optionally words in the window's title.");
     if kit::setup::kind().is_none() || !kit::setup::installed() {
         let card = ui::card();
         let (row, _) = ui::row(Some("warning"), "digit can't change this compositor's rules", "Window rules are written to Hyprland's or niri's config. Add them in your compositor's own config instead");
@@ -31,7 +31,7 @@ pub fn build() -> gtk::Widget {
 
     body.append(&ui::heading("New rule"));
     let card = ui::card();
-    let (row, end) = ui::row(Some("add"), "Add a rule", "Start empty, or from a window that's open now");
+    let (row, end) = ui::row(Some("add"), "Add a rule", "");
     let windows = open_apps();
     let mut names: Vec<&str> = vec!["Empty rule"];
     names.extend(windows.iter().map(String::as_str));
@@ -119,7 +119,7 @@ fn fill(list: &gtk::Box, rules: &Rules, open: &Open) {
     let count = rules.borrow().len();
     if count == 0 {
         let card = ui::card();
-        let (row, _) = ui::row(Some("rule"), "No rules yet", "Apps' windows open the way the compositor decides");
+        let (row, _) = ui::row(Some("rule"), "No rules yet", "");
         card.append(&row);
         list.append(&ui::heading("Rules"));
         list.append(&card);
@@ -262,14 +262,14 @@ fn card(list: &gtk::Box, rules: &Rules, open: &Open, i: usize) -> gtk::Box {
         end.append(&sw);
         card.append(&row);
     };
-    switch("picture_in_picture", "Float", "Opens floating, above the tiled windows", rule.float, |r, on| r.float = on);
+    switch("picture_in_picture", "Float", "", rule.float, |r, on| r.float = on);
     switch("fullscreen", "Open maximized", "", rule.maximize, |r, on| r.maximize = on);
     switch("fit_screen", "Open fullscreen", "", rule.fullscreen, |r, on| r.fullscreen = on);
-    switch("visibility_off", "Hide from screen sharing", "Shows blank in screen shares. digit's own recordings still show it", rule.no_share, |r, on| r.no_share = on);
-    switch("do_not_touch", "Open without focus", "Keeps typing in the window you're using", rule.no_focus, |r, on| r.no_focus = on);
+    switch("visibility_off", "Hide from screen sharing", "digit's own recordings still show it", rule.no_share, |r, on| r.no_share = on);
+    switch("do_not_touch", "Open without focus", "", rule.no_focus, |r, on| r.no_focus = on);
     // niri's workspaces have no numbers to open on, and niri doesn't tear.
     if kit::setup::kind() != Some(kit::setup::Kind::Niri) {
-        switch("speed", "Allow tearing", "In fullscreen it shows each frame at once, for less input lag. Needs Allow tearing in Windows", rule.tearing, |r, on| r.tearing = on);
+        switch("speed", "Allow tearing", "Needs Allow tearing in Windows", rule.tearing, |r, on| r.tearing = on);
         let (row, end) = ui::row(Some("workspaces"), "Open on workspace", "Without switching to it");
         let labels: Vec<String> = std::iter::once("Where it opens".to_string()).chain((1..=10).map(|n| n.to_string())).collect();
         let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
@@ -287,7 +287,7 @@ fn card(list: &gtk::Box, rules: &Rules, open: &Open, i: usize) -> gtk::Box {
         card.append(&row);
     }
 
-    let (row, end) = ui::row(Some("opacity"), "Opacity", "See-through windows show the blur behind them when it's on");
+    let (row, end) = ui::row(Some("opacity"), "Opacity", "");
     let labels: Vec<&str> = OPACITY.iter().map(|o| o.1).collect();
     let at = OPACITY.iter().position(|o| (o.0 - rule.opacity).abs() < 0.01).unwrap_or(0);
     let pick = kit::ui::dropdown(&labels, at as u32);

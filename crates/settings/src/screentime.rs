@@ -166,7 +166,7 @@ fn headline(total: u64, range: usize, data: &log::Log) -> (String, String) {
 }
 
 pub fn build() -> gtk::Widget {
-    let (scroll, body) = ui::page("Screen Time", "How long each app had your attention. It counts while you are at the computer and stays on this computer.");
+    let (scroll, body) = ui::page("Screen Time", "Counted while you're at the computer, and kept on this computer.");
     let data = Rc::new(RefCell::new(log::read()));
     let range = Rc::new(Cell::new(0usize));
 
@@ -254,8 +254,8 @@ pub fn build() -> gtk::Widget {
 
     body.append(&ui::heading("Counting"));
     let settings = ui::card();
-    desktop::toggle(&settings, "hourglass_top", "Count screen time", "Adds up the time each app has the focus", log::KEY, prefs::get_bool(&prefs::read(), log::KEY, true));
-    let (row, end) = ui::row(Some("delete_sweep"), "Clear history", "Removes the time counted so far");
+    desktop::toggle(&settings, "hourglass_top", "Count screen time", "", log::KEY, prefs::get_bool(&prefs::read(), log::KEY, true));
+    let (row, end) = ui::row(Some("delete_sweep"), "Clear history", "");
     let clear_button = ui::button("Clear…", "danger");
     end.append(&clear_button);
     {

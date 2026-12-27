@@ -9,7 +9,7 @@ use std::rc::Rc;
 /// the lighting and its profiles.
 pub fn section(body: &gtk::Box) {
     let card = desktop::section(body, "RGB lighting");
-    let (row, end) = ui::row(Some("colors"), "RGB lighting", "Control device lights with OpenRGB. Effects vary by device");
+    let (row, end) = ui::row(Some("colors"), "RGB lighting", "With OpenRGB. Effects vary by device");
     let switch = ui::Switch::new();
     switch.set_valign(gtk::Align::Center);
     end.append(&switch);
@@ -86,7 +86,7 @@ fn content(tools: &gtk::Box, more: &gtk::Box) {
         slot.append(&refresh);
         slot.append(&open);
         tools.prepend(&ready);
-        desktop::toggle(&tools, "login", "Apply on login", "Restore the last lighting settings or profile applied here", rgb::LOGIN,
+        desktop::toggle(&tools, "login", "Apply on login", "", rgb::LOGIN,
             prefs::get_bool(&prefs::read(), rgb::LOGIN, false));
         let Ok((devices, profiles)) = found else { return };
         if !devices.is_empty() { editor(&more, devices); }
@@ -121,7 +121,7 @@ fn editor(body: &gtk::Box, devices: Vec<Device>) {
     let card = desktop::section(body, "Lighting");
     let mut options: Vec<_> = devices.iter().map(|d| d.name.clone()).collect();
     if devices.len() > 1 { options.push("All devices".into()); }
-    let pick = picker(&card, "light_mode", "Device", "Choose one device or sync all lights", &options, 0);
+    let pick = picker(&card, "light_mode", "Device", "", &options, 0);
     let controls = ui::group();
     card.append(&controls);
     let render = move |pick: &gtk::DropDown| {
@@ -159,7 +159,7 @@ fn effects(card: &gtk::Box, devices: Vec<Device>) {
         let index = saved.and_then(|l| l.zone.as_ref()).and_then(|z| options.iter().position(|s| s == z)).unwrap_or(0);
         Some(picker(card, "view_column", "Zone", "Direct mode only", &options, index))
     } else { None };
-    let (follow, end) = ui::row(Some("palette"), "Match desktop accent", "Follow accent changes after applying");
+    let (follow, end) = ui::row(Some("palette"), "Match desktop accent", "");
     let sync = ui::Switch::new();
     sync.set_valign(gtk::Align::Center);
     sync.set_active(saved.is_some_and(|l| l.accent));
@@ -212,7 +212,7 @@ fn effects(card: &gtk::Box, devices: Vec<Device>) {
     card.append(&color_row);
     let (brightness_row, brightness) = slider(card, "brightness_6", "Brightness", saved.map_or(100, |l| l.brightness));
     let (speed_row, speed) = slider(card, "speed", "Speed", saved.map_or(50, |l| l.speed));
-    let (actions, end) = ui::row(None, if all { "Apply to all devices" } else { "Apply lighting" }, "Changes take effect when you apply");
+    let (actions, end) = ui::row(None, if all { "Apply to all devices" } else { "Apply lighting" }, "");
     let apply = ui::button("Apply", "accent");
     end.append(&apply);
     card.append(&actions);
@@ -353,7 +353,7 @@ fn profile_rows(body: &gtk::Box, profiles: Vec<String>) {
         end.append(&button);
         card.append(&row);
     }
-    let (row, end) = ui::row(Some("save"), "Save current lighting", "Create an OpenRGB profile");
+    let (row, end) = ui::row(Some("save"), "Save current lighting", "As an OpenRGB profile");
     let button = ui::button("Save as", "");
     button.connect_clicked(|b| {
         ui::prompt(ui::root(b), "Save profile", "Give the current lighting a new name.", Some(("Profile name", false)), "Save", |name| {

@@ -296,7 +296,7 @@ impl View {
     fn fixed(&self, item: Item) -> Option<String> {
         match item {
             Item::Tool(_) if !self.visible(item) && self.tools().len() >= FIT => Some(format!("{FIT} fit, hide one first")),
-            Item::Section(_) if self.visible(item) && kit::notch::SECTIONS.iter().filter(|s| self.layout.sections.shows(s)).count() == 1 => Some("one has to stay".into()),
+            Item::Section(_) if self.visible(item) && kit::notch::SECTIONS.iter().filter(|s| self.layout.sections.shows(s)).count() == 1 => Some("One has to stay".into()),
             _ => None,
         }
     }
@@ -465,22 +465,6 @@ impl View {
         })
     }
 
-    /// What a click on the pointed item does, or how all this works.
-    fn hint(&self) -> String {
-        match self.hot {
-            Some(Hot::Hide(section)) => format!("Hide {}", Item::Section(section).look().1),
-            Some(Hot::Item(item)) => {
-                let shown = self.edit.slot(item).is_some_and(|s| s.shown) && self.visible(item);
-                let does = match item {
-                    Item::Section(_) if shown => "drag to move".into(),
-                    _ => self.fixed(item).unwrap_or_else(|| if shown { "click to hide".into() } else { "click to show".into() }),
-                };
-                format!("{} · {does}", item.look().1)
-            }
-            _ => "Drag to move, click to hide or show".into(),
-        }
-    }
-
     /// The Nook tab as it is, with what the edit mode adds to it.
     pub(super) fn draw_edit(&self, s: &gtk::Snapshot, now: i64) {
         let pal = self.pal.get();
@@ -498,7 +482,9 @@ impl View {
             self.draw_part(s, slot, now);
         }
         s.push_opacity(show);
-        self.text(s, &self.hint(), 12.5, REST, pal.ink_meta, LEFT, self.body_top() + HINT_Y, RIGHT - LEFT, pango::Alignment::Left);
+        // Only why a click on the pointed item does nothing.
+        let hint = match self.hot { Some(Hot::Item(item)) => self.fixed(item).unwrap_or_default(), _ => String::new() };
+        self.text(s, &hint, 12.5, REST, pal.ink_meta, LEFT, self.body_top() + HINT_Y, RIGHT - LEFT, pango::Alignment::Left);
         for slot in still.iter().filter(|s| !s.shown) {
             self.draw_slot(s, slot, now);
         }

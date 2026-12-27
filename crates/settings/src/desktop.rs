@@ -63,7 +63,7 @@ pub(crate) fn accent_tiles(card: &gtk::Box, current: &str, inherit: bool, pick: 
     // "From the wallpaper" previews the color the wallpaper gives right now.
     let wall = kit::theme::load().map(|th| th.hex("primary")).filter(|h| h.starts_with('#')).unwrap_or_else(|| "#d0bcff".into());
     let block = ui::block();
-    let sub = if inherit { "Also colors this mode's icon. Default keeps your usual accent" } else { "Buttons, switches and highlights, in apps and the shell" };
+    let sub = if inherit { "Default keeps your usual accent" } else { "" };
     let (row, _) = ui::row(Some("colors"), "Accent", sub);
     block.append(&row);
     let flow = gtk::FlowBox::new();
@@ -146,12 +146,18 @@ pub(crate) fn controlled_row(row: &gtk::Box, key: &'static str, sub: &str) {
 }
 
 fn show_controlled(row: &gtk::Box, key: &str, sub: &str) {
-    let detail = controlled(key);
+    say_controlled(row, controlled(key), sub);
+}
+
+pub(crate) fn say_controlled(row: &gtk::Box, detail: Option<&str>, sub: &str) {
     if detail.is_some() { row.add_css_class("controlled") } else { row.remove_css_class("controlled") }
     row.set_sensitive(detail.is_none());
     if let Some(label) = sub_label(row.upcast_ref()) {
         label.set_text(detail.unwrap_or(sub));
         label.set_visible(!label.text().is_empty());
+    } else if let (Some(why), Some(col)) = (detail, name_label(row.upcast_ref()).and_then(|n| n.parent()).and_downcast::<gtk::Box>()) {
+        // A row without a subtitle still says why it's off.
+        col.append(&crate::tiles::detail(why));
     }
 }
 
@@ -756,7 +762,7 @@ fn icon_style(card: &gtk::Box, t: &toml::Table) {
     const STYLES: [(&str, &str); 5] = [("light", "Big Sur"), ("graphite", "Graphite"), ("mono", "Mono"), ("tinted", "Tinted"), ("native", "Original")];
     let apps = preview_apps();
     let items = STYLES.iter().map(|(v, name)| (*name, dock_icons(v, &apps))).collect();
-    tiles(card, "style", "App icon style", "In the dock and the app grid. Big Sur shapes every app's icon alike; Original keeps each app's own", items, STYLES.iter().position(|s| s.0 == style).unwrap_or(0), |i| save("dock_icons", toml::Value::String(STYLES[i].0.into())));
+    tiles(card, "style", "App icon style", "", items, STYLES.iter().position(|s| s.0 == style).unwrap_or(0), |i| save("dock_icons", toml::Value::String(STYLES[i].0.into())));
 }
 
 fn shell_look(body: &gtk::Box, t: &toml::Table) {
@@ -770,7 +776,7 @@ fn shell_look(body: &gtk::Box, t: &toml::Table) {
     let at = SURFACES.iter().position(|s| s.0 == current).unwrap_or(0);
     // The same colors as App surfaces: panels are the window color and their tiles the cards.
     let items = SURFACES.iter().map(|(value, name)| (*name, kit::pictures::shell_surface(value).upcast())).collect();
-    tiles(&look, "dark_mode", "Shell surfaces", "Notch, dock, menus and panels, in the same colors as App surfaces", items, at, |i| save("surface", toml::Value::String(SURFACES[i].0.into())));
+    tiles(&look, "dark_mode", "Shell surfaces", "Notch, dock, menus and panels", items, at, |i| save("surface", toml::Value::String(SURFACES[i].0.into())));
     scheme_choice(&look, t);
     icon_theme_choice(&look, t);
     icon_style(&look, t);
@@ -843,7 +849,7 @@ fn scheme_choice(card: &gtk::Box, t: &toml::Table) {
     let accepted = Rc::new(Cell::new(at as u32));
     let undoing = Rc::new(Cell::new(false));
     let (accepted2, undoing2) = (accepted.clone(), undoing.clone());
-    previewed(card, "palette", "Color scheme", "Colors generated from your wallpaper", &kit::theme::SCHEMES, at, move |i| scheme_swatch(colors[i]), move |i, p| {
+    previewed(card, "palette", "Color scheme", "", &kit::theme::SCHEMES, at, move |i| scheme_swatch(colors[i]), move |i, p| {
         if undoing2.get() { return true; }
         let Some(name) = kit::theme::SCHEMES.get(i) else { return false };
         let argv: [&std::ffi::OsStr; 4] = ["digit".as_ref(), "theme".as_ref(), "--scheme".as_ref(), name.as_ref()];
@@ -884,7 +890,7 @@ fn icon_theme_choice(card: &gtk::Box, t: &toml::Table) {
     let labels: Vec<&str> = names.iter().map(String::as_str).collect();
     let at = chosen.as_ref().and_then(|c| themes.iter().position(|n| n == c)).map_or(0, |i| i + 1);
     let shown = names.clone();
-    previewed(card, "interests", "Icon theme", "Apps, the dock, the switcher and Spotlight", &labels, at, move |i| icon_preview(if i == 0 { "Adwaita" } else { &shown[i] }), move |i, _| {
+    previewed(card, "interests", "Icon theme", "", &labels, at, move |i| icon_preview(if i == 0 { "Adwaita" } else { &shown[i] }), move |i, _| {
         let r = if i == 0 { prefs::unset("icon_theme") } else { themes.get(i - 1).map_or(Ok(()), |n| prefs::set("icon_theme", toml::Value::String(n.clone()))) };
         match r {
             Ok(()) => true,
@@ -981,21 +987,21 @@ fn cursor(card: &gtk::Box, t: &toml::Table) {
 
 fn app_look(body: &gtk::Box, t: &toml::Table) {
     let apps = section(body, "Apps");
-    surfaces(&apps, "layers", "App surfaces", "Background of Digit apps and the Game Bar", &prefs::get_str(&t, "ui_surface", "black"));
+    surfaces(&apps, "layers", "App surfaces", "Digit apps and the Game Bar", &prefs::get_str(&t, "ui_surface", "black"));
     accent(&apps, &t);
     choice(&apps, "density_medium", "Density", "", "ui_density", &[("comfortable", "Comfortable"), ("compact", "Compact")], &prefs::get_str(&t, "ui_density", "comfortable"));
-    toggle(&apps, "select_window", "Open Settings as a window", "Settings opens over everything by default; turn this on for an ordinary window. Takes effect the next time Settings opens", "settings_window", prefs::get_bool(&t, "settings_window", false));
+    toggle(&apps, "select_window", "Open Settings as a window", "Takes effect the next time Settings opens", "settings_window", prefs::get_bool(&t, "settings_window", false));
 }
 
 fn app_themes(body: &gtk::Box, t: &toml::Table) {
     let card = section(body, "App themes");
-    let gtk = toggle(&card, "palette", "Theme GTK apps", "Colors and theme for GTK apps", "theme_gtk", prefs::get_bool(t, "theme_gtk", false));
+    let gtk = toggle(&card, "palette", "Theme GTK apps", "", "theme_gtk", prefs::get_bool(t, "theme_gtk", false));
     // Build searchable rows immediately; discover packages and themes without blocking GTK.
     let gtk_choice = choice(&card, "palette", "GTK theme", "Digit follows your wallpaper and accent", "gtk_theme", &[("digit", "Digit")], "digit");
     show_when_on(&gtk, &gtk_choice.row);
     let qt = toggle(&card, "palette", "Theme Qt apps", "Needs qt6ct", "theme_qt", false);
     qt.set_sensitive(false);
-    let qt_choice = choice(&card, "palette", "Qt theme", "Style for Qt apps", "qt_theme", &[], "Fusion");
+    let qt_choice = choice(&card, "palette", "Qt theme", "", "qt_theme", &[], "Fusion");
     show_when_on(&qt, &qt_choice.row);
     let colors_choice = choice(&card, "palette", "Qt colors", "Digit follows your wallpaper and accent", "qt_colors", &[("digit", "Digit"), ("style", "Style default")], "digit");
     show_when_on(&qt, &colors_choice.row);
@@ -1026,7 +1032,7 @@ fn app_themes(body: &gtk::Box, t: &toml::Table) {
         card.insert_child_after(&next, qt.prev_sibling().as_ref());
         card.remove(&qt);
         next.set_sensitive(platform != QtPlatform::Missing);
-        replace(&qt_choice.row, "qt_theme", "Qt theme", "Style for Qt apps", styles, "Fusion", false, &next);
+        replace(&qt_choice.row, "qt_theme", "Qt theme", "", styles, "Fusion", false, &next);
         let mut options = vec![("digit", "Digit"), ("style", "Style default")];
         options.extend(schemes.iter().map(|s| (s.id.as_str(), s.name.as_str())));
         let selected = kit::qt_colors::effective(t.get("qt_colors").and_then(toml::Value::as_str), &schemes);
@@ -1041,35 +1047,35 @@ fn app_themes(body: &gtk::Box, t: &toml::Table) {
 fn effects(body: &gtk::Box, t: &toml::Table) {
     let look = section(body, "Motion and effects");
     kit::motion::refresh();
-    let motion_detail = if kit::motion::automatic() { "On automatically for software rendering" } else { "Turn off motion in Digit and compositor animations" };
+    let motion_detail = if kit::motion::automatic() { "On automatically for software rendering" } else { "" };
     toggle(&look, "motion_photos_off", "Reduce motion", motion_detail, "reduce_motion", kit::motion::reduced());
     // The motion Reduce motion turns off, one by one.
     let mut rows: Vec<gtk::Box> = Part::ALL.into_iter().map(|part| {
         let (icon, title, sub) = match part {
-            Part::Buttons => ("touch_app", "Buttons", "They light up softly under the pointer, give when pressed and fill as they turn on"),
-            Part::DockClicks => ("ads_click", "Dock clicks", "Icons in the dock give when pressed and swell when they answer"),
-            Part::DockLaunch => ("north", "App launch", "An app's icon in the dock hops until its window opens"),
-            Part::DockGlide => ("dock_to_bottom", "Dock movement", "The dock glides as apps open, close and change places"),
-            Part::Notifications => ("notifications", "Notification list", "Notifications slide out of Control Center and the rest move up"),
-            Part::AppGrid => ("apps", "App grid pages", "Pages glide as they turn"),
-            Part::Screenshot => ("screenshot_region", "Screenshot selection", "The highlight glides between windows, and the dark and the magnifier come softly"),
+            Part::Buttons => ("touch_app", "Buttons", "They light up under the pointer and give when pressed"),
+            Part::DockClicks => ("ads_click", "Dock clicks", ""),
+            Part::DockLaunch => ("north", "App launch", "The dock icon hops until the window opens"),
+            Part::DockGlide => ("dock_to_bottom", "Dock movement", ""),
+            Part::Notifications => ("notifications", "Notification list", ""),
+            Part::AppGrid => ("apps", "App grid pages", ""),
+            Part::Screenshot => ("screenshot_region", "Screenshot selection", ""),
         };
         toggle(&look, icon, title, sub, part.key(), part.chosen(t))
     }).collect();
     rows.extend([
-        toggle(&look, "widgets", "Widget animations", "The clock's digits roll as they change, and the widgets' numbers and rings glide to new values", "desktop_motion", prefs::get_bool(t, "desktop_motion", true)),
-        toggle(&look, "lock_open", "Unlock animation", "On a screen without windows, the wallpaper clears and the clock settles onto the desktop", "lock_motion", prefs::get_bool(t, "lock_motion", true)),
-        toggle(&look, "swipe_vertical", "Smooth scrolling", "Mouse wheel steps glide instead of jumping. Touchpads always scroll smoothly", "smooth_scroll", prefs::get_bool(&t, "smooth_scroll", true)),
-        toggle(&look, "animation", "Compositor animations", "Windows opening and closing, and switching workspaces", "compositor_motion", prefs::get_bool(&t, "compositor_motion", true)),
-        toggle(&look, "text_select_move_forward_character", "Smooth caret", "The caret in Spotlight glides as you type and blinks softly", "smooth_caret", prefs::get_bool(&t, "smooth_caret", true)),
-        toggle(&look, "auto_awesome", "Startup animation", "Greet each start of the shell with a short full-screen animation", "intro", prefs::get_bool(&t, "intro", true)),
-        toggle(&look, "music_note", "Startup sound", "Short, soft notes in time with the startup animation", "intro_sound", prefs::get_bool(&t, "intro_sound", true)),
+        toggle(&look, "widgets", "Widget animations", "", "desktop_motion", prefs::get_bool(t, "desktop_motion", true)),
+        toggle(&look, "lock_open", "Unlock animation", "On a screen without windows", "lock_motion", prefs::get_bool(t, "lock_motion", true)),
+        toggle(&look, "swipe_vertical", "Smooth scrolling", "", "smooth_scroll", prefs::get_bool(&t, "smooth_scroll", true)),
+        toggle(&look, "animation", "Compositor animations", "Windows and workspaces", "compositor_motion", prefs::get_bool(&t, "compositor_motion", true)),
+        toggle(&look, "text_select_move_forward_character", "Smooth caret", "", "smooth_caret", prefs::get_bool(&t, "smooth_caret", true)),
+        toggle(&look, "auto_awesome", "Startup animation", "", "intro", prefs::get_bool(&t, "intro", true)),
+        toggle(&look, "music_note", "Startup sound", "", "intro_sound", prefs::get_bool(&t, "intro_sound", true)),
     ]);
     for row in rows {
         row.add_css_class("nested");
     }
     kit::effects::invalidate();
-    let effects_detail = if kit::effects::automatic() { "On automatically for software rendering" } else { "No shadows, blur or frosted panels in digit and the compositor; smoother on older laptops" };
+    let effects_detail = if kit::effects::automatic() { "On automatically for software rendering" } else { "No shadows, blur or frosted panels; smoother on older laptops" };
     toggle(&look, "speed", "Reduce effects", effects_detail, "reduced_effects", kit::effects::reduced());
 }
 
@@ -1077,9 +1083,9 @@ fn effects(body: &gtk::Box, t: &toml::Table) {
 fn roundness(body: &gtk::Box, t: &toml::Table) {
     let card = section(body, "Corners");
     corners(&card, "rounded_corner", "Apps", "Cards, menus, buttons and dialogs", "ui_round", prefs::get_f64(t, "ui_round", 1.0));
-    let screen_row = toggle(&card, "fit_screen", "Rounded screen corners", "Softens the corners of every display", "screen_round", prefs::get_bool(t, "screen_round", false));
+    let screen_row = toggle(&card, "fit_screen", "Rounded screen corners", "", "screen_round", prefs::get_bool(t, "screen_round", false));
     let follows = prefs::get_bool(t, "notch_round_follow", true) && prefs::get_bool(t, "screen_round_follow", true);
-    let (follow_row, end) = ui::row(Some("join"), "Notch and screen corners follow", "They round like the apps. Turn off to set their own below");
+    let (follow_row, end) = ui::row(Some("join"), "Notch and screen corners follow", "Turn off to set their own below");
     let follow = ui::Switch::new();
     follow.set_valign(gtk::Align::Center);
     ui::bind_switch(&follow, follows, |on| save_many(&[("notch_round_follow", toml::Value::Boolean(on)), ("screen_round_follow", toml::Value::Boolean(on))]));
@@ -1115,21 +1121,21 @@ fn dock(body: &gtk::Box, t: &toml::Table) {
     choice(&dock, "side_navigation", "Position", "", "dock_side", &[("bottom", "Bottom"), ("left", "Left"), ("right", "Right")], &prefs::get_str(&t, "dock_side", "bottom"));
     slider(&dock, "photo_size_select_small", "Icon size", "", "dock_size", (32.0, 80.0, 2.0), prefs::get_f64(&t, "dock_size", 50.0), 50.0, 0);
     slider(&dock, "zoom_in", "Magnification", "1.0 turns it off", "dock_magnify", (1.0, 2.0, 0.05), prefs::get_f64(&t, "dock_magnify", 1.5), 1.5, 2);
-    toggle(&dock, "apps", "Show running apps", "Apps that are open but not kept in the dock", "dock_running", prefs::get_bool(&t, "dock_running", true));
-    let detail = if kit::wm::can_place() { "Dragging an app out opens it there, or moves its window if it's open, instead of removing it. In the middle it floats" } else { "Available on Hyprland" };
+    toggle(&dock, "apps", "Show running apps", "", "dock_running", prefs::get_bool(&t, "dock_running", true));
+    let detail = if kit::wm::can_place() { "Opens it there or moves its window, instead of removing it" } else { "Available on Hyprland" };
     toggle(&dock, "open_with", "Drag to open", detail, "dock_drag_to_open", prefs::get_bool(t, "dock_drag_to_open", false)).set_sensitive(kit::wm::can_place());
     // The Trash, and a hidden dock sliding in while something flies to it, as one choice.
     {
-        let (row, end) = ui::row(Some("delete"), "Trash", "At the end of the dock. A hidden dock slides in while a deleted file flies to it");
+        let (row, end) = ui::row(Some("delete"), "Trash", "");
         let sw = ui::Switch::new();
         sw.set_valign(gtk::Align::Center);
         ui::bind_switch(&sw, prefs::get_bool(&t, "dock_trash", true), |on| save_many(&[("dock_trash", toml::Value::Boolean(on)), ("dock_trash_reveal", toml::Value::Boolean(on))]));
         end.append(&sw);
         dock.append(&row);
     }
-    toggle(&dock, "apps", "Apps button", &kit::keybinds::shown("appgrid").map_or("At the start of the dock, opens all your apps".to_string(), |k| format!("At the start of the dock, opens all your apps; so does {k}")), "dock_apps", prefs::get_bool(t, "dock_apps", true));
-    toggle(&dock, "history", "Recent files", "A stack of the files you used last", "dock_recent", prefs::get_bool(&t, "dock_recent", true));
-    toggle(&dock, "notifications", "Notification badges", "Unread notification counts on icons", "dock_badges", prefs::get_bool(&t, "dock_badges", true));
+    toggle(&dock, "apps", "Apps button", &kit::keybinds::shown("appgrid").map_or(String::new(), |k| format!("{k} opens them too")), "dock_apps", prefs::get_bool(t, "dock_apps", true));
+    toggle(&dock, "history", "Recent files", "", "dock_recent", prefs::get_bool(&t, "dock_recent", true));
+    toggle(&dock, "notifications", "Notification badges", "", "dock_badges", prefs::get_bool(&t, "dock_badges", true));
 }
 
 /// Three installed apps whose own icons aren't already plates, so the styles visibly reshape
@@ -1208,7 +1214,7 @@ pub fn session(body: &gtk::Box, _: &toml::Table) {
     let (row, _) = ui::row(Some("tune"), &format!("{} with Digit", kind.name()), &format!("Your additions in {user} load last"));
     win.append(&row);
     if kit::setup::kind() == Some(kit::setup::Kind::Niri) {
-        let (row, end) = ui::row(Some("select_window"), "Window placement", "Free: windows open side by side; drag by the title bar or Super + drag, resize with Super + right drag. Super+Up maximizes, Super+Left/Right fills a half, Super+Down restores");
+        let (row, end) = ui::row(Some("select_window"), "Window placement", "Free: windows float side by side");
         let modes = ["Tiling columns", "Free placement"];
         let pick = kit::ui::dropdown(&modes, 0);
         pick.set_selected(if free_windows() { 1 } else { 0 });
@@ -1226,7 +1232,7 @@ pub fn session(body: &gtk::Box, _: &toml::Table) {
         });
         end.append(&pick);
         win.append(&row);
-        let (row, end) = ui::row(Some("dashboard"), "Window layouts", "Arranges the focused window: halves, thirds, corners and more");
+        let (row, end) = ui::row(Some("dashboard"), "Window layouts", "Arranges the focused window");
         end.append(&shortcut("layouts"));
         win.append(&row);
     }
@@ -1247,9 +1253,9 @@ fn notch(body: &gtk::Box, t: &toml::Table) {
             (*name, picture.upcast())
         })
         .collect();
-    tiles(&notch, "toolbar", "Style", "Notch hugs the top edge, Dynamic Island floats as a pill, Bar spans the whole edge with the app, status and date", items, at, |i| save("notch_style", toml::Value::String(STYLES[i].0.into())));
-    choice(&notch, "call", "Call activity", "A live pill with the call timer and voice waveform while an app uses the microphone", "notch_call", &[("voice", "Voice and video apps"), ("any", "Any app using the microphone"), ("off", "Off")], &prefs::get_str(&t, "notch_call", "voice"));
-    let (row, end) = ui::row(Some("dashboard_customize"), "Notch layout", "Which buttons, sections and tabs it has, and their order. The pencil at its top opens this too");
+    tiles(&notch, "toolbar", "Style", "", items, at, |i| save("notch_style", toml::Value::String(STYLES[i].0.into())));
+    choice(&notch, "call", "Call activity", "A timer and waveform while an app uses the microphone", "notch_call", &[("voice", "Voice and video apps"), ("any", "Any app using the microphone"), ("off", "Off")], &prefs::get_str(&t, "notch_call", "voice"));
+    let (row, end) = ui::row(Some("dashboard_customize"), "Notch layout", "Buttons, sections and tabs, and their order");
     let edit = ui::button("Edit…", "");
     edit.set_valign(gtk::Align::Center);
     edit.connect_clicked(|_| {
@@ -1261,10 +1267,10 @@ fn notch(body: &gtk::Box, t: &toml::Table) {
     end.append(&edit);
     notch.append(&row);
     media_players(&notch, t);
-    toggle(&notch, "mic_off", "Block idle microphone", "Voice apps like Discord can keep listening after a call ends. Digit silences only their microphone stream until a real call starts, then gives it back instantly", "mic_guard", prefs::get_bool(&t, "mic_guard", true));
-    toggle(&notch, "touch_app", "Open on hover", "Expand the notch when the pointer rests on it", "hover", prefs::get_bool(&t, "hover", true));
-    toggle(&notch, "fit_screen", "Volume and brightness over fullscreen apps", "The notch comes down for a moment over a game or video for volume, brightness, modes, a low battery and the microphone or camera turning on", "fullscreen_peeks", prefs::get_bool(t, "fullscreen_peeks", true));
-    toggle(&notch, "battery_full", "Battery percentage in the bar", "The battery in the bar shows how full it is in figures. Control Center always shows it", "battery_percent", prefs::get_bool(t, "battery_percent", false));
+    toggle(&notch, "mic_off", "Block idle microphone", "Silences voice apps like Discord outside calls", "mic_guard", prefs::get_bool(&t, "mic_guard", true));
+    toggle(&notch, "touch_app", "Open on hover", "", "hover", prefs::get_bool(&t, "hover", true));
+    toggle(&notch, "fit_screen", "Volume and brightness over fullscreen apps", "", "fullscreen_peeks", prefs::get_bool(t, "fullscreen_peeks", true));
+    toggle(&notch, "battery_full", "Battery percentage in the bar", "", "battery_percent", prefs::get_bool(t, "battery_percent", false));
     // One choice for every panel that opens from the notch, the corners and the date.
     const CLOSE: [&str; 4] = ["notch_close", "spaces_close", "control_close", "calendar_close"];
     let (row, end) = ui::row(Some("close_fullscreen"), "Panels close", "The open notch, Workspaces, Control Center and the calendar");
@@ -1279,8 +1285,8 @@ fn notch(body: &gtk::Box, t: &toml::Table) {
 /// Which media players the notch shows: all, all but a list, or only a list (see `kit::players`).
 fn media_players(card: &gtk::Box, t: &toml::Table) {
     use kit::players::{ALLOWED, BLOCKED, MODE, MODES};
-    let mode = choice(card, "music_note", "Media players", "Which players the notch, the Now playing widget and the media keys use", MODE, &MODES, &kit::players::mode(t));
-    for (key, icon, title, sub, on) in [(BLOCKED, "music_off", "Hidden players", "Never shown, even while playing", "block"), (ALLOWED, "playlist_add_check", "Shown players", "Only these show. Leave empty to show all", "allow")] {
+    let mode = choice(card, "music_note", "Media players", "For the notch, the widget and the media keys", MODE, &MODES, &kit::players::mode(t));
+    for (key, icon, title, sub, on) in [(BLOCKED, "music_off", "Hidden players", "", "block"), (ALLOWED, "playlist_add_check", "Shown players", "Leave empty to show all", "allow")] {
         let (row, end) = ui::row(Some(icon), title, sub);
         let entry = gtk::Entry::new();
         entry.set_text(&kit::players::join(&kit::prefs::list(t, key)));
@@ -1297,25 +1303,25 @@ fn media_players(card: &gtk::Box, t: &toml::Table) {
 
 fn menu_bar(body: &gtk::Box, t: &toml::Table) {
     let bar = section(body, "Menu bar");
-    let menus = toggle(&bar, "menu", "App menus", "The focused app's name and menus at the top left. The logo, workspaces, status and date always show", "menubar", prefs::get_bool(&t, "menubar", true));
-    let icon = toggle(&bar, "image", "Focused app icon", "Show the icon beside the app name", "menubar_app_icon", prefs::get_bool(t, "menubar_app_icon", true));
+    let menus = toggle(&bar, "menu", "App menus", "The focused app's name and menus", "menubar", prefs::get_bool(&t, "menubar", true));
+    let icon = toggle(&bar, "image", "Focused app icon", "", "menubar_app_icon", prefs::get_bool(t, "menubar_app_icon", true));
     when_on(&menus, &icon);
     const LOOKS: [(&str, &str); 3] = [("shadow", "Shadow"), ("glass", "Glass"), ("clear", "Clear")];
     let detail = controlled("menubar_look");
     let look = prefs::get_str(&t, "menubar_look", "shadow");
     let look = if detail.is_some() && look == "glass" { "shadow".to_string() } else { look };
     let items = LOOKS.iter().map(|(v, name)| (*name, kit::pictures::menubar_look(v).upcast())).collect();
-    let backdrop = tiles(&bar, "blur_on", "Menu bar backdrop", detail.unwrap_or("What the bar lies on: a soft shadow on the wallpaper, frosted glass, or nothing"), items, LOOKS.iter().position(|l| l.0 == look).unwrap_or(0), |i| save("menubar_look", toml::Value::String(LOOKS[i].0.into())));
-    controlled_row(&backdrop, "menubar_look", "What the bar lies on: a soft shadow on the wallpaper, frosted glass, or nothing");
-    choice(&bar, "visibility_off", "Hide on an empty desktop", "With no windows on the screen, it slides away until the pointer touches the top edge. The full-width bar hides as a whole", "menubar_hide", &[("off", "Never"), ("bar", "Menu bar"), ("all", "Menu bar and notch")], &prefs::get_str(t, "menubar_hide", "off"));
+    let backdrop = tiles(&bar, "blur_on", "Menu bar backdrop", detail.unwrap_or(""), items, LOOKS.iter().position(|l| l.0 == look).unwrap_or(0), |i| save("menubar_look", toml::Value::String(LOOKS[i].0.into())));
+    controlled_row(&backdrop, "menubar_look", "");
+    choice(&bar, "visibility_off", "Hide on an empty desktop", "Until the pointer touches the top edge", "menubar_hide", &[("off", "Never"), ("bar", "Menu bar"), ("all", "Menu bar and notch")], &prefs::get_str(t, "menubar_hide", "off"));
     logo(&bar, t);
-    toggle(&bar, "widgets", "System tray icons", "Shows the icons apps like Discord or Steam put in the system tray. Applies after digit restarts", "tray", prefs::get_bool(&t, "tray", true));
+    toggle(&bar, "widgets", "System tray icons", "Applies after digit restarts", "tray", prefs::get_bool(&t, "tray", true));
 }
 
 /// The mark at the top left: the distribution's, Digit's, or the user's own SVG or PNG.
 fn logo(card: &gtk::Box, t: &toml::Table) {
-    let mark = choice(card, "deployed_code", "Menu bar logo", "The mark at the top left", kit::logo::KEY, &[("distro", "Distribution"), ("digit", "Digit"), ("custom", "Your own")], &prefs::get_str(t, kit::logo::KEY, "distro"));
-    let (row, end) = ui::row(Some("image"), "Your logo", "An SVG or PNG with a clear background, best square. An SVG stays sharp at any size");
+    let mark = choice(card, "deployed_code", "Menu bar logo", "", kit::logo::KEY, &[("distro", "Distribution"), ("digit", "Digit"), ("custom", "Your own")], &prefs::get_str(t, kit::logo::KEY, "distro"));
+    let (row, end) = ui::row(Some("image"), "Your logo", "SVG or PNG with a clear background, best square");
     let pick = ui::button(if kit::logo::file().is_some() { "Change…" } else { "Choose…" }, "");
     pick.set_valign(gtk::Align::Center);
     pick.connect_clicked(|b| {
@@ -1335,7 +1341,7 @@ fn logo(card: &gtk::Box, t: &toml::Table) {
     end.append(&pick);
     card.append(&row);
     mark.enable_when(&row, |v| v == "custom");
-    let tint = toggle(card, "format_color_fill", "Match the bar's color", "Draws your logo in the bar's text color. Turn off for a logo in its own colors", kit::logo::TINT, prefs::get_bool(t, kit::logo::TINT, true));
+    let tint = toggle(card, "format_color_fill", "Match the bar's color", "Turn off for a logo in its own colors", kit::logo::TINT, prefs::get_bool(t, kit::logo::TINT, true));
     mark.enable_when(&tint, |v| v == "custom");
 }
 
@@ -1345,9 +1351,9 @@ fn workspaces(body: &gtk::Box, t: &toml::Table) {
     const SPACES: [(&str, &str); 3] = [("switch", "While switching"), ("always", "Always"), ("notch", "In the notch")];
     let current = prefs::get_str(t, "menubar_spaces", "notch");
     let items = SPACES.iter().map(|(v, name)| (*name, kit::pictures::menubar_spaces(v).upcast())).collect();
-    tiles(&card, "workspaces", "Workspace pill", "The workspaces on this screen: beside the logo, or in the notch in place of the clock", items, SPACES.iter().position(|s| s.0 == current).unwrap_or(0), |i| save("menubar_spaces", toml::Value::String(SPACES[i].0.into())));
+    tiles(&card, "workspaces", "Workspace pill", "", items, SPACES.iter().position(|s| s.0 == current).unwrap_or(0), |i| save("menubar_spaces", toml::Value::String(SPACES[i].0.into())));
     let always = t.get("spaces_always").and_then(toml::Value::as_integer).unwrap_or(0).clamp(0, 10).to_string();
-    choice(&card, "push_pin", "Always show", "Workspaces listed in the Workspaces panel even when empty", "spaces_always", &[("0", "Used only"), ("2", "1–2"), ("3", "1–3"), ("4", "1–4"), ("5", "1–5"), ("6", "1–6"), ("7", "1–7"), ("8", "1–8"), ("9", "1–9"), ("10", "1–10")], &always);
+    choice(&card, "push_pin", "Always show", "In the Workspaces panel, even when empty", "spaces_always", &[("0", "Used only"), ("2", "1–2"), ("3", "1–3"), ("4", "1–4"), ("5", "1–5"), ("6", "1–6"), ("7", "1–7"), ("8", "1–8"), ("9", "1–9"), ("10", "1–10")], &always);
 }
 
 /// What each screen corner opens, set on a picture of a screen: each corner is a button that
@@ -1455,8 +1461,8 @@ fn corners_picker(card: &gtk::Box, t: &toml::Table) {
 fn screen_edges(body: &gtk::Box, t: &toml::Table) {
     let edge = section(body, "Hot corners");
     corners_picker(&edge, t);
-    toggle(&edge, "ads_click", "Control Center by its button", "Clicking the bar button opens Control Center in the corner beside it. Its hot corner and shortcut still use the corner above", "control_follows_button", prefs::get_bool(t, "control_follows_button", true));
-    let (row, end) = ui::row(Some("toggle_on"), "Control Center layout", "Which buttons and sections it has, and their order. The pencil at its top opens this too");
+    toggle(&edge, "ads_click", "Control Center by its button", "Its button opens it in the corner beside it", "control_follows_button", prefs::get_bool(t, "control_follows_button", true));
+    let (row, end) = ui::row(Some("toggle_on"), "Control Center layout", "Buttons and sections, and their order");
     let edit = ui::button("Edit…", "");
     edit.set_valign(gtk::Align::Center);
     edit.connect_clicked(|_| {
@@ -1467,7 +1473,7 @@ fn screen_edges(body: &gtk::Box, t: &toml::Table) {
     });
     end.append(&edit);
     edge.append(&row);
-    toggle(&edge, "fullscreen", "Over fullscreen apps", "Let the dock edge and screen corners open panels while an app or game is fullscreen. Spotlight always opens", "fullscreen_edges", prefs::get_bool(&t, "fullscreen_edges", false));
+    toggle(&edge, "fullscreen", "Over fullscreen apps", "The dock edge and screen corners. Spotlight always opens", "fullscreen_edges", prefs::get_bool(&t, "fullscreen_edges", false));
 }
 
 /// The glyph of a widget's option row.
@@ -1492,10 +1498,8 @@ fn option_glyph(key: &str) -> &'static str {
 /// What a widget option's row says under its name, for one whose name doesn't say it all.
 fn option_note(key: &str) -> &'static str {
     match key {
-        "desktop_lyrics_online" => "Sends the song's title and artist to lrc.red, which has times for the words of many",
-        "desktop_lyrics_beat" => "Words sway, turn and ripple with the beat, and get a little heavier when it's loud",
-        "desktop_lyrics_alone" => "Icons and the other widgets on that screen fade away while a song with lyrics plays",
-        "desktop_lyrics_tiled" => "The words show only on workspaces without a tiled window",
+        "desktop_lyrics_online" => "Sends the song's title and artist to lrc.red",
+        "desktop_lyrics_alone" => "While a song with lyrics plays",
         _ => "",
     }
 }
@@ -1577,7 +1581,7 @@ pub(crate) fn widget_sheet(id: &str, group: &gio::SimpleActionGroup) -> Option<(
     sheet.append(&ui::heading("Look"));
     let look = ui::card();
     if let Some(&(key, name, _)) = wd.options.iter().find(|o| o.0.ends_with("_bg")) {
-        let (row, end) = ui::row(Some("layers"), name, "A card under the widget");
+        let (row, end) = ui::row(Some("layers"), name, "");
         end.append(&switch_for(key));
         look.append(&row);
     }
@@ -1653,9 +1657,9 @@ fn power(body: &gtk::Box, t: &toml::Table) {
     holder.append(&timeline);
     power.append(&holder);
     let rows = [
-        slider(&power, "lock_clock", "Lock after idle", "Minutes without input before the screen locks. 0 never locks on its own", "idle_lock", (0.0, 60.0, 1.0), prefs::get_f64(&t, "idle_lock", 0.0), 0.0, 0),
-        slider(&power, "monitor", "Turn off displays", "Minutes without input. The screen dims softly for a few seconds first; any input cancels", "idle_off", (0.0, 60.0, 1.0), prefs::get_f64(&t, "idle_off", 10.0), 10.0, 0),
-        slider(&power, "bedtime", "Sleep after idle", "Minutes without input before the computer sleeps. 0 never sleeps on its own", "idle_sleep", (0.0, 180.0, 5.0), prefs::get_f64(&t, "idle_sleep", 0.0), 0.0, 0),
+        slider(&power, "lock_clock", "Lock after idle", "Minutes. 0 is never", "idle_lock", (0.0, 60.0, 1.0), prefs::get_f64(&t, "idle_lock", 0.0), 0.0, 0),
+        slider(&power, "monitor", "Turn off displays", "Minutes. 0 is never", "idle_off", (0.0, 60.0, 1.0), prefs::get_f64(&t, "idle_off", 10.0), 10.0, 0),
+        slider(&power, "bedtime", "Sleep after idle", "Minutes. 0 is never", "idle_sleep", (0.0, 180.0, 5.0), prefs::get_f64(&t, "idle_sleep", 0.0), 0.0, 0),
     ];
     // What happens as the computer sits idle, on one line, following the sliders as they move.
     let scales: Vec<gtk::Scale> = rows.iter().filter_map(|r| find_scale(r.upcast_ref())).collect();
@@ -1670,7 +1674,7 @@ fn power(body: &gtk::Box, t: &toml::Table) {
             sc.connect_value_changed(move |_| if let Some(a) = a.upgrade() { a.queue_draw(); });
         }
     }
-    toggle(&power, "lock", "Lock before sleep", "The lock screen is ready before the computer suspends, so waking needs your password", "lock_on_sleep", prefs::get_bool(&t, "lock_on_sleep", true));
+    toggle(&power, "lock", "Lock before sleep", "Waking needs your password", "lock_on_sleep", prefs::get_bool(&t, "lock_on_sleep", true));
     let mut said = Vec::new();
     if let Some(k) = keys("lock") {
         said.push(format!("{k} locks"));
@@ -1748,10 +1752,10 @@ fn draw_idle(a: &gtk::DrawingArea, cr: &gtk::cairo::Context, w: f64, h: f64, [lo
 
 pub fn night_light(body: &gtk::Box, t: &toml::Table) {
     let night = section(body, "Night Light");
-    let mode = choice(&night, "light_mode", "Night Light", "Warms the screen in the evening to be easier on your eyes. Sunset uses the weather city set in Desktop", "night_light", &[("off", "Off"), ("sunset", "Sunset to sunrise"), ("schedule", "Custom hours"), ("always", "Always on")], &prefs::get_str(&t, "night_light", "off"));
-    let warmth = slider(&night, "thermostat", "Warmth", "Color temperature at night, in kelvin. Lower is warmer", "night_temp", (2500.0, 6000.0, 100.0), prefs::get_f64(&t, "night_temp", 4200.0), 4200.0, 0);
-    let from = field(&night, "schedule", "From", "Custom hours start, 24-hour HH:MM", "night_from", &prefs::get_str(&t, "night_from", "20:00"), "20:00", hhmm);
-    let until = field(&night, "wb_sunny", "Until", "Custom hours end, 24-hour HH:MM", "night_to", &prefs::get_str(&t, "night_to", "07:00"), "07:00", hhmm);
+    let mode = choice(&night, "light_mode", "Night Light", "Sunset uses the weather city set in Desktop", "night_light", &[("off", "Off"), ("sunset", "Sunset to sunrise"), ("schedule", "Custom hours"), ("always", "Always on")], &prefs::get_str(&t, "night_light", "off"));
+    let warmth = slider(&night, "thermostat", "Warmth", "Kelvin. Lower is warmer", "night_temp", (2500.0, 6000.0, 100.0), prefs::get_f64(&t, "night_temp", 4200.0), 4200.0, 0);
+    let from = field(&night, "schedule", "From", "24-hour HH:MM", "night_from", &prefs::get_str(&t, "night_from", "20:00"), "20:00", hhmm);
+    let until = field(&night, "wb_sunny", "Until", "24-hour HH:MM", "night_to", &prefs::get_str(&t, "night_to", "07:00"), "07:00", hhmm);
     mode.enable_when(&warmth, |v| v != "off");
     mode.enable_when(&from, |v| v == "schedule");
     mode.enable_when(&until, |v| v == "schedule");
@@ -1759,22 +1763,22 @@ pub fn night_light(body: &gtk::Box, t: &toml::Table) {
 
 fn desktop(body: &gtk::Box, t: &toml::Table) {
     let desk = section(body, "Desktop");
-    field(&desk, "location_on", "Weather city", "Shown in Control Center, under the desktop clock and in the Weather widget. The city name goes to open-meteo.com over HTTPS; leave empty to keep weather off", "weather_city", &prefs::get_str(t, "weather_city", ""), "Istanbul", |_| true);
+    field(&desk, "location_on", "Weather city", "Sent to open-meteo.com. Empty turns weather off", "weather_city", &prefs::get_str(t, "weather_city", ""), "Istanbul", |_| true);
     choice(&desk, "device_thermostat", "Units", "", "weather_unit", &[("celsius", "°C"), ("fahrenheit", "°F")], &prefs::get_str(t, "weather_unit", "celsius"));
-    let icons = toggle(&desk, "folder", "Desktop icons", "Show what's in your Desktop folder on the wallpaper", "desktop_icons", prefs::get_bool(t, "desktop_icons", true));
+    let icons = toggle(&desk, "folder", "Desktop icons", "", "desktop_icons", prefs::get_bool(t, "desktop_icons", true));
     let (key, default) = kit::prefs::DESKTOP_FOLDER_PREVIEW;
-    let previews = toggle(&desk, "folder_open", "Folder previews", "Rest the pointer on a folder to see what's inside", key, prefs::get_bool(t, key, default));
+    let previews = toggle(&desk, "folder_open", "Folder previews", "While the pointer rests on one", key, prefs::get_bool(t, key, default));
     previews.add_css_class("nested");
     when_on(&icons, &previews);
-    toggle(&desk, "text_fields", "Draw widget text another way", "Can fix text that now and then disappears from the clock and the widgets, on some graphics setups. Leave it off unless that happens", "desktop_raster", prefs::get_bool(t, "desktop_raster", false));
+    toggle(&desk, "text_fields", "Draw widget text another way", "Can fix text that now and then disappears. Leave it off otherwise", "desktop_raster", prefs::get_bool(t, "desktop_raster", false));
 }
 
 /// What moves on the wallpaper itself.
 fn desktop_effects(body: &gtk::Box, t: &toml::Table) {
     let desk = section(body, "Desktop effects");
-    toggle(&desk, "blur_on", "Music glow", "While music plays, the edges of the wallpaper glow in its own colors and move with the sound", "desktop_glow", prefs::get_bool(t, "desktop_glow", false));
-    let snow = toggle(&desk, "weather_snowy", "Snowfall", "Snow drifts down over the wallpaper, behind your windows, icons and widgets", "desktop_snow", prefs::get_bool(t, "desktop_snow", false));
-    let weather = toggle(&desk, "location_on", "Only when it snows outside", "Follows the weather in your weather city, set above", "desktop_snow_weather", prefs::get_bool(t, "desktop_snow_weather", false));
+    toggle(&desk, "blur_on", "Music glow", "The wallpaper's edges glow with the music", "desktop_glow", prefs::get_bool(t, "desktop_glow", false));
+    let snow = toggle(&desk, "weather_snowy", "Snowfall", "", "desktop_snow", prefs::get_bool(t, "desktop_snow", false));
+    let weather = toggle(&desk, "location_on", "Only when it snows outside", "Follows the weather city above", "desktop_snow_weather", prefs::get_bool(t, "desktop_snow_weather", false));
     weather.add_css_class("nested");
     when_on(&snow, &weather);
 }
@@ -2443,8 +2447,8 @@ fn draw_percent(cr: &gtk::cairo::Context, (x, y, rw, rh): Rect, k: f64) {
 
 fn search(body: &gtk::Box, t: &toml::Table) {
     let find = section(body, "Search");
-    toggle(&find, "deployed_code", "Minecraft instances", "PrismLauncher's instances show up as you type their name; pl and a space lists them all", "spotlight_prism", prefs::get_bool(&t, "spotlight_prism", false));
-    let enabled = toggle(&find, "manage_search", "Search inside apps", "Spotlight asks apps that offer results, such as Files, Firefox tabs and Characters", "search_apps", prefs::get_bool(&t, "search_apps", true));
+    toggle(&find, "deployed_code", "Minecraft instances", "From PrismLauncher; pl and a space lists them all", "spotlight_prism", prefs::get_bool(&t, "spotlight_prism", false));
+    let enabled = toggle(&find, "manage_search", "Search inside apps", "Such as Files, Firefox tabs and Characters", "search_apps", prefs::get_bool(&t, "search_apps", true));
     let listed = kit::search::listed();
     let off = kit::search::off_list(&t);
     let states: Rc<Vec<(String, Cell<bool>)>> = Rc::new(listed.iter().map(|l| (l.id.clone(), Cell::new(kit::search::enabled(l, &off)))).collect());
@@ -2538,8 +2542,8 @@ fn screenshots(body: &gtk::Box, t: &toml::Table) {
     end.append(&change);
     snap.append(&row);
     choice(&snap, "keyboard_return", "Enter after selecting", "Double-click inside the selection does the same", "snap_after", &[("copy", "Copy"), ("save", "Save"), ("edit", "Mark up")], &prefs::get_str(&t, "snap_after", "copy"));
-    choice(&snap, "open_in_new", "Mark-up editor", "A window you can move and tile, or a layer over everything", "snap_editor", &[("window", "Window"), ("overlay", "Overlay")], &prefs::get_str(&t, "snap_editor", "window"));
-    toggle(&snap, "save", "Also save copies", "Keep a file every time a screenshot is copied", "snap_save_on_copy", prefs::get_bool(&t, "snap_save_on_copy", true));
+    choice(&snap, "open_in_new", "Mark-up editor", "", "snap_editor", &[("window", "Window"), ("overlay", "Overlay")], &prefs::get_str(&t, "snap_editor", "window"));
+    toggle(&snap, "save", "Also save copies", "", "snap_save_on_copy", prefs::get_bool(&t, "snap_save_on_copy", true));
     let dir = prefs::get_str(&t, "snap_dir", "");
     let default = glib::user_special_dir(glib::UserDirectory::Pictures).unwrap_or_else(glib::home_dir).join("Screenshots").display().to_string();
     let shown = if dir.is_empty() { default.clone() } else { dir };
@@ -2567,9 +2571,9 @@ fn screenshots(body: &gtk::Box, t: &toml::Table) {
     end.append(&pickb);
     snap.append(&row);
     choice(&snap, "image", "File format", "", "snap_format", &[("png", "PNG (lossless)"), ("jpg", "JPEG (smaller)")], &prefs::get_str(&t, "snap_format", "png"));
-    toggle(&snap, "zoom_in", "Magnifier", "Pixel loupe with coordinates while selecting (the color picker lives in the notch)", "snap_loupe", prefs::get_bool(&t, "snap_loupe", false));
+    toggle(&snap, "zoom_in", "Magnifier", "", "snap_loupe", prefs::get_bool(&t, "snap_loupe", false));
     toggle(&snap, "arrow_selector_tool", "Include the pointer", "", "snap_cursor", prefs::get_bool(&t, "snap_cursor", false));
-    toggle(&snap, "notifications", "Notify when done", "Shows the screenshot in the notch", "snap_notify", prefs::get_bool(&t, "snap_notify", true));
+    toggle(&snap, "notifications", "Notify when done", "", "snap_notify", prefs::get_bool(&t, "snap_notify", true));
 }
 
 /// Adds an install notice before a page's sections, leaving its controls visible.
@@ -2621,8 +2625,8 @@ fn recording_capture(body: &gtk::Box, t: &toml::Table) {
 
 fn recording_sound(body: &gtk::Box, t: &toml::Table) {
     let sound = section(body, "Sound");
-    toggle(&sound, "volume_up", "System sound", "Records what you hear.", "rec_system_audio", prefs::get_bool(t, "rec_system_audio", true));
-    toggle(&sound, "mic", "Microphone", "Mixed into the same track.", "rec_mic", prefs::get_bool(t, "rec_mic", false));
+    toggle(&sound, "volume_up", "System sound", "", "rec_system_audio", prefs::get_bool(t, "rec_system_audio", true));
+    toggle(&sound, "mic", "Microphone", "", "rec_mic", prefs::get_bool(t, "rec_mic", false));
 }
 
 fn recording_replay(body: &gtk::Box, t: &toml::Table) {
@@ -2737,7 +2741,7 @@ fn recording_streaming(body: &gtk::Box, _: &toml::Table) {
 
 fn recording_shortcuts(body: &gtk::Box, _: &toml::Table) {
     let shortcuts = section(body, "Shortcuts");
-    let (row, end) = ui::row(Some("keyboard"), "Shortcuts", "Start, stop, pause and replay recordings with keys");
+    let (row, end) = ui::row(Some("keyboard"), "Shortcuts", "");
     let change = ui::button("Change…", "");
     change.connect_clicked(|_| crate::show("keyboard/recording"));
     end.append(&change);
@@ -2770,7 +2774,7 @@ fn files(body: &gtk::Box, t: &toml::Table) {
     end.append(&open_files);
     files.append(&row);
     choice(&files, "view_list", "View", "", "files_view", &[("grid", "Icons"), ("list", "List")], &prefs::get_str(&t, "files_view", "grid"));
-    toggle(&files, "visibility", "Show hidden files", "Ctrl+H toggles it in the window", "files_hidden", prefs::get_bool(&t, "files_hidden", false));
+    toggle(&files, "visibility", "Show hidden files", "Ctrl+H in the window", "files_hidden", prefs::get_bool(&t, "files_hidden", false));
     choice(&files, "photo_size_select_small", "Thumbnails", "Videos, PDFs and documents are rendered in a sandbox", "files_thumbnails", &[("local", "This computer only"), ("all", "Everywhere, also network"), ("off", "Never")], &prefs::get_str(&t, "files_thumbnails", "local"));
 }
 
@@ -2788,7 +2792,7 @@ pub fn advanced(body: &gtk::Box, t: &toml::Table) {
     });
     end.append(&open);
     adv.append(&row);
-    choice(&adv, "memory", "Rendering", "How digit and its apps draw. Takes effect when they next start", "renderer", &[("auto", "Automatic"), ("gl", "GPU (OpenGL)"), ("vulkan", "GPU (Vulkan)"), ("cairo", "Software")], &prefs::get_str(t, "renderer", "auto"));
+    choice(&adv, "memory", "Rendering", "Takes effect when digit and its apps next start", "renderer", &[("auto", "Automatic"), ("gl", "GPU (OpenGL)"), ("vulkan", "GPU (Vulkan)"), ("cairo", "Software")], &prefs::get_str(t, "renderer", "auto"));
     if crate::compositor::show_nvidia_variables(kit::hyprconf::nvidia(), prefs::get_bool(t, "nvidia_env", false)) {
         toggle(&adv, "developer_board", "NVIDIA variables", "For hardware video and older apps. Takes effect at the next login", "nvidia_env", prefs::get_bool(t, "nvidia_env", false));
     }

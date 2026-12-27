@@ -4,7 +4,7 @@ use crate::ui;
 use gtk::{glib, prelude::*};
 
 pub fn build() -> gtk::Widget {
-    let (scroll, body) = ui::page("Accessories", "Optional support for lights and devices. Each part stays off until you turn it on.");
+    let (scroll, body) = ui::page("Accessories", "");
     crate::rgb::section(&body);
     let section = gtk::Box::new(gtk::Orientation::Vertical, 4);
     body.append(&section);

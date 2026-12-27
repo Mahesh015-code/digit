@@ -498,7 +498,7 @@ fn source(body: &gtk::Box, t: &toml::Table) {
     card.append(&row);
     let every = prefs::get_f64(t, "wallpaper_every", 0.0);
     let every = if every.is_finite() && every >= 1.0 { format!("{}", every.round() as i64) } else { "0".into() };
-    choice(&card, "timer", "Change automatically", "Takes the next picture from the folder", "wallpaper_every", &[("0", "Off"), ("15", "Every 15 minutes"), ("30", "Every 30 minutes"), ("60", "Every hour"), ("180", "Every 3 hours"), ("1440", "Every day")], &every);
+    choice(&card, "timer", "Change automatically", "", "wallpaper_every", &[("0", "Off"), ("15", "Every 15 minutes"), ("30", "Every 30 minutes"), ("60", "Every hour"), ("180", "Every 3 hours"), ("1440", "Every day")], &every);
 }
 
 /// The wallpaper half of the Desktop page: the folder and slideshow, how several screens share a
@@ -511,7 +511,7 @@ pub(crate) fn section_for(body: &gtk::Box, t: &toml::Table) {
         let current = layout_of(t);
         let items = LAYOUTS.iter().map(|(v, name)| (*name, kit::pictures::wallpapers(v).upcast())).collect();
         let weak = holder.downgrade();
-        tiles(&card, "wallpaper", "Wallpaper on several screens", "Each screen can have its own picture, or one picture can stretch across them", items, LAYOUTS.iter().position(|l| l.0 == current).unwrap_or(0), move |i| {
+        tiles(&card, "wallpaper", "Wallpaper on several screens", "", items, LAYOUTS.iter().position(|l| l.0 == current).unwrap_or(0), move |i| {
             if !save("wallpaper_layout", toml::Value::String(LAYOUTS[i].0.into())) { return false; }
             if let Some(holder) = weak.upgrade() {
                 glib::idle_add_local_once(move || fill(&holder));

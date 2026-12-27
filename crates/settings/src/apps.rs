@@ -59,7 +59,7 @@ pub fn request_uninstall(id: &str) {
 }
 
 pub fn build() -> gtk::Widget {
-    let (scroll, body) = ui::page("Apps", "Choose which apps open your links and files, which appear in the app grid and Spotlight, and remove apps you no longer need. Protected system components can't be removed.");
+    let (scroll, body) = ui::page("Apps", "Protected system components can't be removed.");
     crate::defaults::section(&body);
     body.append(&ui::heading("Installed apps"));
     let search = gtk::SearchEntry::new();

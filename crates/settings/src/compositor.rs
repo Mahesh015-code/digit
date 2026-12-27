@@ -7,7 +7,7 @@ pub(crate) fn show_nvidia_variables(driver_loaded: bool, enabled: bool) -> bool 
 }
 
 pub fn build() -> gtk::Widget {
-    let (scroll, body) = ui::page("Windows", "How windows open, tile, move and look in your Digit session. Changes apply right away.");
+    let (scroll, body) = ui::page("Windows", "");
     crate::desktop::session(&body, &prefs::read());
     let Some(kind) = kit::setup::kind() else {
         let card = ui::card();
@@ -32,17 +32,17 @@ pub fn build() -> gtk::Widget {
         let current = kit::hyprconf::tiled_layout(&t);
         let at = TILING.iter().position(|t| t.0 == current).unwrap_or(0);
         let items = TILING.iter().map(|(v, name)| (*name, tiling_picture(v))).collect();
-        tiles(&win, "dashboard", "Layout", "How new windows share the screen", items, at, move |i| {
+        tiles(&win, "dashboard", "Layout", "", items, at, move |i| {
             save("hypr_tiling", toml::Value::String(TILING[i].0.into()))
         });
         cycle(&win, &t);
     }
-    toggle(&win, "arrow_selector_tool", "Focus follows the mouse", "The window under the pointer takes the keyboard", "hypr_follow_mouse", b("hypr_follow_mouse", true));
+    toggle(&win, "arrow_selector_tool", "Focus follows the mouse", "", "hypr_follow_mouse", b("hypr_follow_mouse", true));
     {
         let (gi, go) = (f("hypr_gaps_in", 4.0), f("hypr_gaps_out", 8.0));
         let at = GAPS.iter().position(|g| g.1 == gi && g.2 == go).unwrap_or(usize::MAX);
         let items = GAPS.iter().map(|(name, i, o)| (*name, gaps_picture(*i, *o))).collect();
-        tiles(&win, "padding", "Gaps", "Between windows and at the screen edges", items, at, |i| {
+        tiles(&win, "padding", "Gaps", "", items, at, |i| {
             save_many(&[("hypr_gaps_in", toml::Value::Float(GAPS[i].1)), ("hypr_gaps_out", toml::Value::Float(GAPS[i].2))])
         });
     }
@@ -53,7 +53,7 @@ pub fn build() -> gtk::Widget {
         let items = MARKS.iter().map(|(v, name)| (*name, kit::pictures::focus_mark(v).upcast())).collect();
         tiles(&win, "highlight", "Mark the focused window", "", items, MARKS.iter().position(|m| m.0 == current).unwrap_or(0), |i| save("niri_highlight", toml::Value::String(MARKS[i].0.into())));
     }
-    choice(&win, "palette", "Border color", "The focused window's border", "border_color", &[("accent", "Accent"), ("default", "Grey")], &s("border_color", "accent"));
+    choice(&win, "palette", "Border color", "", "border_color", &[("accent", "Accent"), ("default", "Grey")], &s("border_color", "accent"));
     body.append(&win);
 
     if niri {
@@ -69,7 +69,7 @@ pub fn build() -> gtk::Widget {
 
         body.append(&ui::heading("Overview and motion"));
         let more = ui::card();
-        choice(&more, "zoom_out_map", "Overview size", "How small workspaces get in the overview", "niri_overview_zoom", &[("small", "Small"), ("medium", "Medium"), ("large", "Large")], &s("niri_overview_zoom", "medium"));
+        choice(&more, "zoom_out_map", "Overview size", "", "niri_overview_zoom", &[("small", "Small"), ("medium", "Medium"), ("large", "Large")], &s("niri_overview_zoom", "medium"));
         choice(&more, "animation", "Animations", "", "niri_motion", &[("normal", "Normal"), ("slow", "Slow"), ("off", "Off")], &s("niri_motion", "normal"));
         body.append(&more);
     }
@@ -109,12 +109,12 @@ pub fn build() -> gtk::Widget {
         let detail = controlled("hypr_blur");
         let at = if detail.is_none() && b("hypr_blur", false) { BLURS.iter().position(|v| v.0 == s("hypr_blur_strength", "medium")).unwrap_or(2) } else { 0 };
         let items = BLURS.iter().map(|(_, name, k)| (*name, blur_picture(*k))).collect();
-        let row = tiles(&fx, "blur_on", "Blur behind windows", detail.unwrap_or("Frosts what's behind see-through windows; costs some GPU time"), items, at, |i| {
+        let row = tiles(&fx, "blur_on", "Blur behind windows", detail.unwrap_or("Costs some GPU time"), items, at, |i| {
             let mut values = vec![("hypr_blur", toml::Value::Boolean(i != 0))];
             if i != 0 { values.push(("hypr_blur_strength", toml::Value::String(BLURS[i].0.into()))); }
             save_many(&values)
         });
-        crate::desktop::controlled_row(&row, "hypr_blur", "Frosts what's behind see-through windows; costs some GPU time");
+        crate::desktop::controlled_row(&row, "hypr_blur", "Costs some GPU time");
     }
     body.append(&fx);
 
@@ -122,8 +122,8 @@ pub fn build() -> gtk::Widget {
     if !niri {
         body.append(&ui::heading("Games"));
         let games = ui::card();
-        toggle(&games, "sports_esports", "Allow tearing", "Fullscreen games with vsync off show each frame at once, for less input lag. A tear line can show", "hypr_tearing", b("hypr_tearing", false));
-        choice(&games, "speed", "Direct scanout", "A fullscreen app's picture goes straight to the display when nothing is over it, for a little less lag. Turn it off if the screen flickers", "hypr_scanout", &[("off", "Off"), ("games", "Games only"), ("always", "On")], &s("hypr_scanout", "off"));
+        toggle(&games, "sports_esports", "Allow tearing", "Less input lag in fullscreen games with vsync off. A tear line can show", "hypr_tearing", b("hypr_tearing", false));
+        choice(&games, "speed", "Direct scanout", "A little less lag in fullscreen. Turn it off if the screen flickers", "hypr_scanout", &[("off", "Off"), ("games", "Games only"), ("always", "On")], &s("hypr_scanout", "off"));
         body.append(&games);
     }
 
@@ -141,14 +141,14 @@ pub fn typing(body: &gtk::Box) {
     field(&kb, "tune", "Variants", "One per layout, or empty: intl, f, dvorak…", "hypr_kb_variant", &s("hypr_kb_variant", ""), "", variants);
     choice(&kb, "swap_horiz", "Switch layouts with", &kit::keybinds::shown("notch").map(|k| format!("{k} also opens the notch")).unwrap_or_default(), "hypr_layout_switch", &[("none", "Nothing"), ("alt_shift", "Alt+Shift"), ("ctrl_shift", "Ctrl+Shift"), ("win_space", "Super+Space"), ("caps", "Caps Lock")], &s("hypr_layout_switch", "none"));
     choice(&kb, "keyboard_capslock", "Caps Lock", "", "hypr_caps", &[("normal", "Caps Lock"), ("escape", "Escape"), ("ctrl", "Ctrl"), ("swapescape", "Swap with Escape")], &s("hypr_caps", "normal"));
-    slider(&kb, "timer", "Repeat delay", "Milliseconds before a held key repeats", "hypr_repeat_delay", (150.0, 800.0, 10.0), f("hypr_repeat_delay", 300.0), 300.0, 0);
+    slider(&kb, "timer", "Repeat delay", "Milliseconds", "hypr_repeat_delay", (150.0, 800.0, 10.0), f("hypr_repeat_delay", 300.0), 300.0, 0);
     slider(&kb, "speed", "Repeat rate", "Repeats per second", "hypr_repeat_rate", (10.0, 60.0, 1.0), f("hypr_repeat_rate", 30.0), 30.0, 0);
     body.append(&kb);
 }
 
 /// Settings > Mouse and touchpad.
 pub fn mouse_page() -> gtk::Widget {
-    let (scroll, body) = ui::page("Mouse and touchpad", "Pointer speed, scrolling and touchpad gestures. Changes apply right away.");
+    let (scroll, body) = ui::page("Mouse and touchpad", "");
     let Some(kind) = kit::setup::kind() else {
         let card = ui::card();
         let (row, _) = ui::row(Some("warning"), "digit can't change this compositor's settings", "These settings are written to Hyprland's or niri's config. Set them in your compositor's own config instead");
@@ -169,18 +169,18 @@ pub fn mouse_page() -> gtk::Widget {
     let pointer = ui::card();
     slider(&pointer, "mouse", "Pointer speed", "0 keeps the device's own speed", "hypr_sensitivity", (-1.0, 1.0, 0.05), f("hypr_sensitivity", 0.0), 0.0, 2);
     choice(&pointer, "trending_up", "Acceleration", "", "hypr_accel", &[("adaptive", "Adaptive"), ("flat", "Flat")], &s("hypr_accel", "adaptive"));
-    toggle(&pointer, "swap_vert", "Natural scrolling for mice", "Content follows the wheel, like a touchpad", "hypr_mouse_natural", b("hypr_mouse_natural", false));
+    toggle(&pointer, "swap_vert", "Natural scrolling for mice", "", "hypr_mouse_natural", b("hypr_mouse_natural", false));
     if niri {
         toggle(&pointer, "visibility_off", "Hide the pointer while typing", "", "niri_hide_cursor", b("niri_hide_cursor", false));
     }
     body.append(&pointer);
     body.append(&ui::heading("Touchpad"));
     let pad = ui::card();
-    toggle(&pad, "touch_app", "Natural scrolling", "Content follows your fingers", "hypr_touch_natural", b("hypr_touch_natural", true));
-    toggle(&pad, "ads_click", "Tap to click", "A light tap on the touchpad clicks", "hypr_tap", b("hypr_tap", true));
+    toggle(&pad, "touch_app", "Natural scrolling", "", "hypr_touch_natural", b("hypr_touch_natural", true));
+    toggle(&pad, "ads_click", "Tap to click", "", "hypr_tap", b("hypr_tap", true));
     // niri swipes between workspaces on its own.
     if !niri {
-        toggle(&pad, "swipe", "Swipe between workspaces", "Three fingers sideways on the touchpad", "hypr_gesture", b("hypr_gesture", true));
+        toggle(&pad, "swipe", "Swipe between workspaces", "Three fingers sideways", "hypr_gesture", b("hypr_gesture", true));
     } else {
         toggle(&pad, "keyboard_hide", "Ignore the touchpad while typing", "", "niri_dwt", b("niri_dwt", true));
         choice(&pad, "swap_vert", "Scroll speed", "", "niri_scroll", &[("slow", "Slow"), ("normal", "Normal"), ("fast", "Fast")], &s("niri_scroll", "normal"));

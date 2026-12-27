@@ -5,7 +5,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 pub fn build() -> gtk::Widget {
-    let (scroll, body) = ui::page("Keyboard", "Typing and digit's shortcuts. Click a shortcut to record new keys, use the scroll wheel or turn it off; changes apply right away.");
+    let (scroll, body) = ui::page("Keyboard", "Click a shortcut to record new keys, use the scroll wheel or turn it off.");
     let Some(kind) = kit::setup::kind() else {
         let card = ui::card();
         let (row, _) = ui::row(Some("warning"), "digit can't set shortcuts on this compositor", "digit manages its shortcuts on Hyprland and niri. Bind digit's commands, such as \"digitctl key launcher\", in your compositor's own config");
@@ -70,8 +70,8 @@ fn cheat_sheet(body: &gtk::Box) {
     body.append(&ui::heading("Cheat sheet"));
     let card = ui::card();
     let sub = match keybinds::shown("shortcuts") {
-        Some(keys) => format!("Every shortcut at a glance; {keys} or Spotlight opens it"),
-        None => "Every shortcut at a glance; Spotlight opens it, or give it keys under Shell".into(),
+        Some(keys) => format!("{keys} or Spotlight opens it"),
+        None => "Spotlight opens it, or give it keys under Shell".into(),
     };
     let (row, end) = ui::row(Some("quick_reference_all"), "Shortcut cheat sheet", &sub);
     let open = ui::button("Open", "");
@@ -82,7 +82,7 @@ fn cheat_sheet(body: &gtk::Box) {
     });
     end.append(&open);
     card.append(&row);
-    crate::desktop::toggle(&card, "select_window", "Open it as a window", "It opens over everything by default; turn this on for an ordinary window", crate::cheatsheet::AS_WINDOW, crate::prefs::get_bool(&crate::prefs::read(), crate::cheatsheet::AS_WINDOW, false));
+    crate::desktop::toggle(&card, "select_window", "Open it as a window", "", crate::cheatsheet::AS_WINDOW, crate::prefs::get_bool(&crate::prefs::read(), crate::cheatsheet::AS_WINDOW, false));
     body.append(&card);
 }
 

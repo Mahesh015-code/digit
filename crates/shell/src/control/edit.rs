@@ -249,8 +249,7 @@ impl State {
         let done = draw::width(&canvas, cfg, "Done", 13.0, Face::Text(560)).ceil() + 28.0;
         let reset = draw::width(&canvas, cfg, "Reset", 13.0, Face::Text(500)).ceil() + 24.0;
         let own = self.feel.on(Hit::Reset, self.layout != kit::control::Layout::default(), now);
-        draw::text(s, &canvas, cfg, "Edit Control Center", 14.0, Face::Text(600), pal.ink_main, x0, mid - 8.0, inner - done - reset - 16.0, pango::Alignment::Left);
-        draw::text(s, &canvas, cfg, "Drag to move, click to hide", 12.5, Face::Text(420), pal.ink_meta, x0, mid + 10.0, inner - done - reset - 16.0, pango::Alignment::Left);
+        draw::text(s, &canvas, cfg, "Edit Control Center", 14.0, Face::Text(600), pal.ink_main, x0, mid, inner - done - reset - 16.0, pango::Alignment::Left);
         let dx = x0 + inner - done;
         feel::scaled(s, self.feel.scale(Hit::Done, feel::PILL, now), dx + done / 2.0, mid, || {
             let shape = rounded(dx, mid - 15.0, done, 30.0, 15.0);
