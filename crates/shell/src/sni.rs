@@ -7,7 +7,7 @@ use std::rc::{Rc, Weak};
 use std::time::Duration;
 use zbus::message::Header;
 use zbus::object_server::SignalEmitter;
-use zbus::zvariant::{OwnedValue, Value};
+use zbus::{OwnedVariant as OwnedValue, Variant as Value};
 
 const WATCHER: &str = "org.kde.StatusNotifierWatcher";
 const WPATH: &str = "/StatusNotifierWatcher";
@@ -151,7 +151,7 @@ async fn named(name: &str, theme_path: &str, px: i32, scale: i32) -> Option<gdk:
 
 async fn load(conn: &zbus::Connection, key: &str) -> Option<Item> {
     let (bus, path) = split(key);
-    let props = zbus::fdo::PropertiesProxy::builder(conn).destination(bus.clone()).ok()?.path(path.clone()).ok()?.cache_properties(zbus::proxy::CacheProperties::No).build().await.ok()?;
+    let props = zbus::fdo::PropertiesProxy::builder(conn).destination(bus.clone()).path(path.clone()).cache_properties(zbus::proxy::CacheProperties::No).build().await.ok()?;
     let iface = zbus::names::InterfaceName::try_from(ITEM).ok()?;
     let map = within(900, props.get_all(iface)).await?.ok()?;
     let owner = if bus.starts_with(':') {
@@ -170,7 +170,7 @@ async fn load(conn: &zbus::Connection, key: &str) -> Option<Item> {
     if icon.is_none() {
         icon = named(&string(&map, "IconName"), &theme_path, 20, scale).await.or_else(|| pixmap(&map, "IconPixmap", want));
     }
-    let menu = map.get("Menu").and_then(|v| v.downcast_ref::<zbus::zvariant::ObjectPath>().ok()).map(|p| p.to_string()).filter(|p| p != "/");
+    let menu = map.get("Menu").and_then(|v| v.downcast_ref::<zbus::ObjectPath>().ok()).map(|p| p.to_string()).filter(|p| p != "/");
     let is_menu = map.get("ItemIsMenu").and_then(|v| v.downcast_ref::<bool>().ok()).unwrap_or(false);
     let title = title_of(map.get("ToolTip").and_then(|v| v.try_clone().ok()), string(&map, "Title"));
     Some(Item { key: key.to_string(), bus, owner, path, id: string(&map, "Id"), title, icon, menu, is_menu, status })
@@ -186,7 +186,7 @@ fn title_of(tooltip: Option<OwnedValue>, title: String) -> String {
 /// for one) send every second: reloading the whole item would decode its icon each time.
 async fn load_title(conn: &zbus::Connection, key: &str) -> Option<String> {
     let (bus, path) = split(key);
-    let props = zbus::fdo::PropertiesProxy::builder(conn).destination(bus).ok()?.path(path).ok()?.cache_properties(zbus::proxy::CacheProperties::No).build().await.ok()?;
+    let props = zbus::fdo::PropertiesProxy::builder(conn).destination(bus).path(path).cache_properties(zbus::proxy::CacheProperties::No).build().await.ok()?;
     let iface = zbus::names::InterfaceName::try_from(ITEM).ok()?;
     let tooltip = within(900, props.get(iface.clone(), "ToolTip")).await.and_then(|r| r.ok());
     let title = within(900, props.get(iface, "Title")).await.and_then(|r| r.ok()).and_then(|v| String::try_from(v).ok()).unwrap_or_default();
@@ -205,7 +205,7 @@ async fn serve(conn: &zbus::Connection) -> bool {
     if conn.object_server().at(WPATH, Watcher { items: Vec::new() }).await.is_err() {
         return false;
     }
-    let ok = matches!(conn.request_name_with_flags(WATCHER, zbus::fdo::RequestNameFlags::DoNotQueue.into()).await, Ok(zbus::fdo::RequestNameReply::PrimaryOwner));
+    let ok = matches!(conn.request_name_with_flags(WATCHER, zbus::fdo::RequestNameFlags::DO_NOT_QUEUE).await, Ok(zbus::fdo::RequestNameReply::PrimaryOwner));
     if !ok {
         let _ = conn.object_server().remove::<Watcher, _>(WPATH).await;
     }
@@ -268,12 +268,12 @@ async fn watch(weak: &Weak<App>) {
     let Some(app) = weak.upgrade() else { return };
     publish(&app, &items);
     drop(app);
-    let rule = |iface: &'static str| zbus::MatchRule::builder().msg_type(zbus::message::Type::Signal).interface(iface).map(|b| b.build());
+    let rule = |iface: &'static str| zbus::MatchRule::builder().msg_type(zbus::message::Type::Signal).interface(iface).build();
     let streams: Vec<_> = {
         let mut v = Vec::new();
         for iface in [WATCHER, ITEM, "org.freedesktop.DBus"] {
             if let Ok(r) = rule(iface) {
-                if let Ok(s) = zbus::MessageStream::for_match_rule(r, &conn, Some(64)).await {
+                if let Ok(s) = zbus::MessageStream::for_match_rule(r, &conn, std::num::NonZeroUsize::new(64)).await {
                     v.push(s);
                 }
             }
@@ -388,7 +388,7 @@ fn label(raw: &str) -> String {
     out
 }
 
-#[derive(zbus::zvariant::Type, serde::Deserialize, zbus::zvariant::Value, zbus::zvariant::OwnedValue)]
+#[derive(zbus::Type, serde::Deserialize, zbus::Variant, zbus::OwnedVariant)]
 struct Node {
     id: i32,
     props: HashMap<String, OwnedValue>,

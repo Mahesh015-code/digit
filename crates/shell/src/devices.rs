@@ -6,7 +6,7 @@ use gtk::glib;
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Duration;
-use zbus::zvariant::OwnedObjectPath;
+use zbus::OwnedObjectPath;
 
 const UPOWER: &str = "org.freedesktop.UPower";
 const DEVICE: &str = "org.freedesktop.UPower.Device";
@@ -88,8 +88,8 @@ fn tidy(model: &str) -> String {
 
 /// A device's properties, all in one call (one call each would be eight per device on every
 /// change UPower signals), without a proxy that would watch them on the bus too.
-async fn properties(conn: &zbus::Connection, path: &str) -> Option<HashMap<String, zbus::zvariant::OwnedValue>> {
-    let props = zbus::fdo::PropertiesProxy::builder(conn).destination(UPOWER).ok()?.path(path.to_string()).ok()?.cache_properties(zbus::proxy::CacheProperties::No).build().await.ok()?;
+async fn properties(conn: &zbus::Connection, path: &str) -> Option<HashMap<String, zbus::OwnedVariant>> {
+    let props = zbus::fdo::PropertiesProxy::builder(conn).destination(UPOWER).path(path.to_string()).cache_properties(zbus::proxy::CacheProperties::No).build().await.ok()?;
     props.get_all(zbus::names::InterfaceName::from_static_str_unchecked(DEVICE)).await.ok()
 }
 
@@ -253,7 +253,7 @@ pub fn start(app: &Rc<App>) -> async_channel::Sender<()> {
                 let Ok(msg) = stream.recv().await else { return };
                 let Ok(msg) = msg else { continue };
                 if msg.header().member().is_some_and(|m| matches!(m.as_str(), "InterfacesAdded" | "InterfacesRemoved"))
-                    || msg.body().deserialize::<(String, HashMap<String, zbus::zvariant::OwnedValue>, Vec<String>)>()
+                    || msg.body().deserialize::<(String, HashMap<String, zbus::OwnedVariant>, Vec<String>)>()
                         .is_ok_and(|(iface, props, _)| iface == "org.bluez.Battery1" || props.contains_key("Connected") || props.contains_key("Alias"))
                 {
                     break;
@@ -266,8 +266,8 @@ pub fn start(app: &Rc<App>) -> async_channel::Sender<()> {
 
     glib::spawn_future_local(async move {
         let Ok(conn) = crate::bus::system().await else { return };
-        let Ok(rule) = zbus::MatchRule::builder().msg_type(zbus::message::Type::Signal).sender(UPOWER).map(|b| b.build()) else { return };
-        let Ok(stream) = zbus::MessageStream::for_match_rule(rule, &conn, Some(32)).await else { return };
+        let Ok(rule) = zbus::MatchRule::builder().msg_type(zbus::message::Type::Signal).sender(UPOWER).build() else { return };
+        let Ok(stream) = zbus::MessageStream::for_match_rule(rule, &conn, std::num::NonZeroUsize::new(32)).await else { return };
         let stream = kit::signals::drained(stream);
         if tx.send((Source::UPower, scan(&conn).await)).await.is_err() { return }
         while let Ok(msg) = stream.recv().await {

@@ -4,7 +4,7 @@ use gtk::{gio, glib, prelude::*};
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Duration;
-use zbus::zvariant::{OwnedValue, Value};
+use zbus::{OwnedVariant as OwnedValue, Variant as Value};
 
 const IFACE: &str = "org.gnome.Shell.SearchProvider2";
 const PER: usize = 5;
@@ -75,7 +75,7 @@ fn icon_of(m: &HashMap<String, OwnedValue>) -> Option<gio::Icon> {
     let fields = st.fields();
     let kind = <&str>::try_from(fields.first()?).ok()?;
     let inner = match fields.get(1)? {
-        Value::Value(b) => &**b,
+        Value::Variant(b) => &**b,
         other => other,
     };
     match kind {
@@ -97,11 +97,8 @@ async fn proxy(p: &Provider) -> Option<zbus::Proxy<'static>> {
     let conn = crate::bus::session().await.ok()?;
     zbus::proxy::Builder::<zbus::Proxy>::new(&conn)
         .destination(p.bus.clone())
-        .ok()?
         .path(p.path.clone())
-        .ok()?
         .interface(IFACE)
-        .ok()?
         .cache_properties(zbus::proxy::CacheProperties::No)
         .build()
         .await

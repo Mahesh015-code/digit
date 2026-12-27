@@ -1,6 +1,6 @@
 use futures_util::StreamExt;
 use std::cell::RefCell;
-use zbus::zvariant::{DynamicType, OwnedObjectPath, Value};
+use zbus::{DynamicType, OwnedObjectPath, Variant as Value};
 
 const NAME: &str = "org.freedesktop.PackageKit";
 
@@ -140,7 +140,7 @@ where
     let pk = zbus::Proxy::new(&conn, NAME, "/org/freedesktop/PackageKit", "org.freedesktop.PackageKit").await.map_err(|e| e.to_string())?;
     let path: OwnedObjectPath = pk.call("CreateTransaction", &()).await.map_err(|e| e.to_string())?;
     let tx = zbus::Proxy::new(&conn, NAME, path.clone().into_inner(), "org.freedesktop.PackageKit.Transaction").await.map_err(|e| e.to_string())?;
-    let props = zbus::fdo::PropertiesProxy::builder(&conn).destination(NAME).map_err(|e| e.to_string())?.path(path.into_inner()).map_err(|e| e.to_string())?.build().await.map_err(|e| e.to_string())?;
+    let props = zbus::fdo::PropertiesProxy::builder(&conn).destination(NAME).path(path.into_inner()).build().await.map_err(|e| e.to_string())?;
     let locale = std::env::var("LANG").unwrap_or_else(|_| "C.UTF-8".into());
     let hints = vec![format!("locale={locale}"), "interactive=true".to_string(), "background=false".to_string()];
     tx.call_method("SetHints", &(hints,)).await.map_err(|e| e.to_string())?;

@@ -276,20 +276,20 @@ fn dim(on: bool) {
     });
 }
 
-async fn inhibit(conn: &zbus::Connection) -> Option<zbus::zvariant::OwnedFd> {
+async fn inhibit(conn: &zbus::Connection) -> Option<zbus::OwnedFd> {
     let m = zbus::Proxy::new_owned(conn.clone(), "org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager").await.ok()?;
-    m.call::<_, _, zbus::zvariant::OwnedFd>("Inhibit", &("sleep", "Digit", "Lock the screen before sleep", "delay")).await.ok()
+    m.call::<_, _, zbus::OwnedFd>("Inhibit", &("sleep", "Digit", "Lock the screen before sleep", "delay")).await.ok()
 }
 
 fn sleep_watch(weak: Weak<App>) {
     glib::spawn_future_local(async move {
         let Ok(conn) = crate::bus::system().await else { return };
         let mut held = inhibit(&conn).await;
-        let Ok(rule) = zbus::MatchRule::builder().msg_type(zbus::message::Type::Signal).sender("org.freedesktop.login1").map(|b| b.build()) else { return };
-        let Ok(stream) = zbus::MessageStream::for_match_rule(rule, &conn, Some(16)).await else { return };
+        let Ok(rule) = zbus::MatchRule::builder().msg_type(zbus::message::Type::Signal).sender("org.freedesktop.login1").build() else { return };
+        let Ok(stream) = zbus::MessageStream::for_match_rule(rule, &conn, std::num::NonZeroUsize::new(16)).await else { return };
         let stream = kit::signals::drained(stream);
         let ours: Option<String> = match zbus::Proxy::new_owned(conn.clone(), "org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager").await {
-            Ok(m) => m.call::<_, _, zbus::zvariant::OwnedObjectPath>("GetSession", &("auto",)).await.ok().map(|p| p.to_string()),
+            Ok(m) => m.call::<_, _, zbus::OwnedObjectPath>("GetSession", &("auto",)).await.ok().map(|p| p.to_string()),
             Err(_) => None,
         };
         while let Ok(msg) = stream.recv().await {

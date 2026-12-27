@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Duration;
-use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue};
+use zbus::{ObjectPath, OwnedObjectPath, OwnedVariant as OwnedValue};
 
 const PREFIX: &str = "org.mpris.MediaPlayer2.";
 /// A second player must keep playing this long before it takes the notch from one that is
@@ -232,16 +232,16 @@ impl Players {
 
     async fn watch(&self, conn: zbus::Connection, name: String, generation: u64) -> zbus::Result<()> {
         let proxy = PlayerProxy::builder(&conn)
-            .destination(name.clone())?
+            .destination(name.clone())
             .uncached_properties(&["Position"])
             .build()
             .await?;
         let fresh = PlayerProxy::builder(&conn)
-            .destination(name.clone())?
+            .destination(name.clone())
             .cache_properties(zbus::proxy::CacheProperties::No)
             .build()
             .await?;
-        let root = RootProxy::builder(&conn).destination(name.clone())?.build().await?;
+        let root = RootProxy::builder(&conn).destination(name.clone()).build().await?;
         let identity = root.identity().await.unwrap_or_default();
         let desktop = root.desktop_entry().await.unwrap_or_default();
         let app_name = self.0.borrow().app.upgrade().map(|app| player_name(&app, &name, &desktop, &identity)).unwrap_or_default();

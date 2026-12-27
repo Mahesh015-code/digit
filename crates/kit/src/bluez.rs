@@ -1,7 +1,7 @@
 use futures_util::StreamExt;
 use std::collections::HashMap;
 use std::sync::OnceLock;
-use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue};
+use zbus::{ObjectPath, OwnedObjectPath, OwnedVariant as OwnedValue};
 
 const AGENT: &str = "/dev/digit/bluez/agent";
 
@@ -86,7 +86,7 @@ fn text(props: &HashMap<String, OwnedValue>, key: &str) -> Option<String> {
 
 pub async fn read(conn: &zbus::Connection) -> Snapshot {
     let mut snap = Snapshot::default();
-    let Ok(om) = zbus::fdo::ObjectManagerProxy::builder(conn).destination("org.bluez").and_then(|b| b.path("/")) else { return snap };
+    let om = zbus::fdo::ObjectManagerProxy::builder(conn).destination("org.bluez").path("/");
     let Ok(om) = om.build().await else { return snap };
     let Ok(objects) = om.get_managed_objects().await else { return snap };
     for (path, ifaces) in &objects {
@@ -132,10 +132,9 @@ pub async fn read(conn: &zbus::Connection) -> Snapshot {
 async fn proxy(conn: &zbus::Connection, path: &str, iface: &'static str) -> Result<zbus::Proxy<'static>, String> {
     zbus::proxy::Builder::new(conn)
         .destination("org.bluez")
-        .and_then(|b| b.path(path.to_string()))
-        .and_then(|b| b.interface(iface))
-        .map(|b| b.cache_properties(zbus::proxy::CacheProperties::No))
-        .map_err(|e| e.to_string())?
+        .path(path.to_string())
+        .interface(iface)
+        .cache_properties(zbus::proxy::CacheProperties::No)
         .build()
         .await
         .map_err(|e| e.to_string())
@@ -198,8 +197,8 @@ pub async fn remove(conn: &zbus::Connection, adapter: &str, device: &str) -> Res
 
 /// Every signal org.bluez sends: devices appearing, properties changing, adapters coming and going.
 pub async fn changes(conn: &zbus::Connection) -> Option<zbus::MessageStream> {
-    let rule = zbus::MatchRule::builder().msg_type(zbus::message::Type::Signal).sender("org.bluez").ok()?.build();
-    zbus::MessageStream::for_match_rule(rule, conn, Some(64)).await.ok()
+    let rule = zbus::MatchRule::builder().msg_type(zbus::message::Type::Signal).sender("org.bluez").build().ok()?;
+    zbus::MessageStream::for_match_rule(rule, conn, std::num::NonZeroUsize::new(64)).await.ok()
 }
 
 #[derive(Debug)]

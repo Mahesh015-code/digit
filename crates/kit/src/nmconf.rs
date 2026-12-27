@@ -6,7 +6,7 @@
 use crate::nm::{Details, NM, ROOT, SETTINGS, proxy, tidy};
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
-use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value};
+use zbus::{ObjectPath, OwnedObjectPath, OwnedVariant as OwnedValue, Variant as Value};
 
 /// A profile's settings as NetworkManager has them: groups of named values.
 pub type Raw = HashMap<String, HashMap<String, OwnedValue>>;
@@ -491,7 +491,7 @@ pub async fn save(conn: &zbus::Connection, line: &Line, to: &Setup) -> Result<()
     let raw: Raw = profile.call("GetSettings", &()).await.map_err(tidy)?;
     let next = write(raw, line.kind, &line.setup, to, takes_names(&version))?;
     // The passwords aren't in what it gave, and it keeps those it has when none come back.
-    let ask = zbus::proxy::MethodFlags::AllowInteractiveAuth.into();
+    let ask = zbus::proxy::MethodFlags::ALLOW_INTERACTIVE_AUTH;
     profile.call_with_flags::<_, _, ()>("Update", ask, &(next,)).await.map_err(tidy)?;
     let (Some(device), true) = (&line.device, line.active.is_some()) else { return Ok(()) };
     // Only for when it connects.

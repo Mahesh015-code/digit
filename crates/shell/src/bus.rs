@@ -30,6 +30,19 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[test]
+    fn session_bus_progresses_on_the_glib_main_context() {
+        if std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_none() { return; }
+        let context = gtk::glib::MainContext::new();
+        context.block_on(async {
+            gtk::glib::future_with_timeout(std::time::Duration::from_secs(5), async {
+                let conn = session().await.unwrap();
+                let bus = zbus::fdo::DBusProxy::new(&conn).await.unwrap();
+                bus.get_id().await.unwrap();
+            }).await.expect("D-Bus stalled under GLib");
+        });
+    }
+
+    #[test]
     fn concurrent_callers_share_initialization_and_replace_invalid_values() {
         let cache = Mutex::new(None);
         let calls = AtomicUsize::new(0);

@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value};
+use zbus::{ObjectPath, OwnedObjectPath, OwnedVariant as OwnedValue, Variant as Value};
 
 pub(crate) const NM: &str = "org.freedesktop.NetworkManager";
 pub(crate) const ROOT: &str = "/org/freedesktop/NetworkManager";
@@ -232,10 +232,9 @@ pub async fn connection(conn: &zbus::Connection) -> Option<(Link, String)> {
 pub(crate) async fn proxy(conn: &zbus::Connection, path: &str, iface: &'static str) -> Result<zbus::Proxy<'static>, String> {
     zbus::proxy::Builder::new(conn)
         .destination(NM)
-        .and_then(|b| b.path(path.to_string()))
-        .and_then(|b| b.interface(iface))
-        .map(|b| b.cache_properties(zbus::proxy::CacheProperties::No))
-        .map_err(|e| e.to_string())?
+        .path(path.to_string())
+        .interface(iface)
+        .cache_properties(zbus::proxy::CacheProperties::No)
         .build()
         .await
         .map_err(|e| e.to_string())
@@ -477,8 +476,8 @@ pub async fn join(conn: &zbus::Connection, device: &str, net: &Network, password
 
 /// Every signal NetworkManager sends; re-read on these (debounced).
 pub async fn changes(conn: &zbus::Connection) -> Option<zbus::MessageStream> {
-    let rule = zbus::MatchRule::builder().msg_type(zbus::message::Type::Signal).sender(NM).ok()?.build();
-    zbus::MessageStream::for_match_rule(rule, conn, Some(64)).await.ok()
+    let rule = zbus::MatchRule::builder().msg_type(zbus::message::Type::Signal).sender(NM).build().ok()?;
+    zbus::MessageStream::for_match_rule(rule, conn, std::num::NonZeroUsize::new(64)).await.ok()
 }
 
 #[cfg(test)]

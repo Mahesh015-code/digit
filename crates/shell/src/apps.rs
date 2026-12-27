@@ -6,7 +6,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
-use zbus::zvariant::Value;
+use zbus::Variant as Value;
 
 pub struct Entry {
     pub id: String,

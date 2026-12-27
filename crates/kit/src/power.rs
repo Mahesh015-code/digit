@@ -4,7 +4,7 @@
 //! session's user switch modes and set the limit), so nothing here needs root.
 
 use std::collections::HashMap;
-use zbus::zvariant::{OwnedObjectPath, OwnedValue};
+use zbus::{OwnedObjectPath, OwnedVariant as OwnedValue};
 
 pub const SAVER: &str = "power-saver";
 pub const BALANCED: &str = "balanced";
@@ -129,11 +129,8 @@ const SERVICES: [(&str, &str); 2] = [("org.freedesktop.UPower.PowerProfiles", "/
 async fn proxy(conn: &zbus::Connection, bus: &str, path: &str, iface: &str) -> Option<zbus::Proxy<'static>> {
     zbus::proxy::Builder::new(conn)
         .destination(bus.to_owned())
-        .ok()?
         .path(path.to_owned())
-        .ok()?
         .interface(iface.to_owned())
-        .ok()?
         .cache_properties(zbus::proxy::CacheProperties::No)
         .build()
         .await
@@ -168,14 +165,13 @@ pub async fn profiles(conn: &zbus::Connection) -> Option<Profiles> {
 pub async fn set(conn: &zbus::Connection, p: &Profiles, mode: &str) -> Result<(), String> {
     let props = zbus::fdo::PropertiesProxy::builder(conn)
         .destination(p.bus.clone())
-        .and_then(|b| b.path(p.path.clone()))
-        .map_err(|e| e.to_string())?
+        .path(p.path.clone())
         .cache_properties(zbus::proxy::CacheProperties::No)
         .build()
         .await
         .map_err(|e| e.to_string())?;
     let iface = zbus::names::InterfaceName::try_from(p.bus.clone()).map_err(|e| e.to_string())?;
-    props.set(iface, "ActiveProfile", zbus::zvariant::Value::from(mode)).await.map_err(|e| e.to_string())
+    props.set(iface, "ActiveProfile", &zbus::Variant::from(mode)).await.map_err(|e| e.to_string())
 }
 
 /// Holds `mode` until released (or until this connection closes, so it never outlives the shell);
@@ -219,17 +215,16 @@ pub async fn source(conn: &zbus::Connection) -> Option<Source> {
 /// an update, which also ends its holds); read them again on these.
 pub async fn changes(conn: &zbus::Connection) -> Option<futures_util::stream::LocalBoxStream<'static, zbus::Result<zbus::Message>>> {
     use futures_util::StreamExt;
-    let rule = |path: &'static str| zbus::MatchRule::builder().msg_type(zbus::message::Type::Signal).path_namespace(path).map(|b| b.build());
-    let upower = zbus::MessageStream::for_match_rule(rule("/org/freedesktop/UPower").ok()?, conn, Some(32)).await.ok()?;
-    let legacy = zbus::MessageStream::for_match_rule(rule("/net/hadess/PowerProfiles").ok()?, conn, Some(16)).await.ok()?;
+    let rule = |path: &'static str| zbus::MatchRule::builder().msg_type(zbus::message::Type::Signal).path_namespace(path).build();
+    let upower = zbus::MessageStream::for_match_rule(rule("/org/freedesktop/UPower").ok()?, conn, std::num::NonZeroUsize::new(32)).await.ok()?;
+    let legacy = zbus::MessageStream::for_match_rule(rule("/net/hadess/PowerProfiles").ok()?, conn, std::num::NonZeroUsize::new(16)).await.ok()?;
     let owner = zbus::MatchRule::builder()
         .msg_type(zbus::message::Type::Signal)
         .sender("org.freedesktop.DBus")
-        .and_then(|b| b.member("NameOwnerChanged"))
-        .and_then(|b| b.arg(0, SERVICES[0].0))
-        .ok()?
-        .build();
-    let owner = zbus::MessageStream::for_match_rule(owner, conn, Some(4)).await.ok()?;
+        .member("NameOwnerChanged")
+        .arg(0, SERVICES[0].0)
+        .build().ok()?;
+    let owner = zbus::MessageStream::for_match_rule(owner, conn, std::num::NonZeroUsize::new(4)).await.ok()?;
     Some(futures_util::stream::select(futures_util::stream::select(upower, legacy), owner).boxed_local())
 }
 

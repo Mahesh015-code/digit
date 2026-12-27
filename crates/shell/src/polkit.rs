@@ -8,7 +8,7 @@ use std::os::unix::net::UnixStream;
 use std::rc::Rc;
 use std::time::Duration;
 use std::sync::{Arc, Mutex};
-use zbus::zvariant::{OwnedValue, Value};
+use zbus::{OwnedVariant as OwnedValue, Variant as Value};
 use kit::secret::wipe;
 
 const PATH: &str = "/dev/digit/PolkitAgent";
@@ -617,7 +617,7 @@ async fn session(conn: &zbus::Connection) -> Option<String> {
         }
     }
     let mgr = zbus::Proxy::new(conn, "org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager").await.ok()?;
-    let path: zbus::zvariant::OwnedObjectPath = mgr.call("GetSession", &("auto",)).await.ok()?;
+    let path: zbus::OwnedObjectPath = mgr.call("GetSession", &("auto",)).await.ok()?;
     let s = zbus::Proxy::new(conn, "org.freedesktop.login1", path.into_inner(), "org.freedesktop.login1.Session").await.ok()?;
     s.get_property::<String>("Id").await.ok()
 }

@@ -14,7 +14,7 @@ use kit::nm;
 use kit::palette::{RED, Rgb};
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
-use zbus::zvariant::OwnedObjectPath;
+use zbus::OwnedObjectPath;
 use edit::Section;
 
 mod charge;

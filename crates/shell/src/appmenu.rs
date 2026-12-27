@@ -1,7 +1,7 @@
 use gtk::{gio, glib};
 use std::collections::HashMap;
 use std::time::Duration;
-use zbus::zvariant::{OwnedValue, Value};
+use zbus::{OwnedVariant as OwnedValue, Variant as Value};
 
 pub type Item = (&'static str, &'static str);
 pub type Menu = (&'static str, &'static [Item]);
@@ -158,7 +158,7 @@ pub async fn gtk_actions(app_id: &str) -> Option<Gtk> {
     }
     let path = format!("/{}", app_id.replace('.', "/").replace('-', "_"));
     let proxy = zbus::Proxy::new_owned(conn, app_id.to_string(), path.clone(), "org.gtk.Actions").await.ok()?;
-    let call = proxy.call::<_, _, HashMap<String, (bool, zbus::zvariant::Signature, Vec<OwnedValue>)>>("DescribeAll", &());
+    let call = proxy.call::<_, _, HashMap<String, (bool, zbus::Signature, Vec<OwnedValue>)>>("DescribeAll", &());
     let timeout = glib::timeout_future(Duration::from_millis(220));
     let all = match futures_util::future::select(Box::pin(call), timeout).await {
         futures_util::future::Either::Left((Ok(all), _)) => all,

@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use zbus::zvariant::OwnedValue;
+use zbus::OwnedVariant as OwnedValue;
 
 pub struct Device {
     pub name: String,

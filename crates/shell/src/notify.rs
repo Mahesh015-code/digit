@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 use zbus::fdo::{RequestNameFlags, RequestNameReply};
 use zbus::object_server::SignalEmitter;
-use zbus::zvariant::{OwnedValue, Value};
+use zbus::{OwnedVariant as OwnedValue, Variant as Value};
 
 const NAME: &str = "org.freedesktop.Notifications";
 const PATH: &str = "/org/freedesktop/Notifications";
@@ -600,7 +600,7 @@ async fn acquire(conn: zbus::Connection) {
     let Ok(dbus) = zbus::fdo::DBusProxy::new(&conn).await else { return };
     let Ok(mut changes) = dbus.receive_name_owner_changed_with_args(&[(0, NAME)]).await else { return };
     loop {
-        match conn.request_name_with_flags(NAME, RequestNameFlags::DoNotQueue.into()).await {
+        match conn.request_name_with_flags(NAME, RequestNameFlags::DO_NOT_QUEUE).await {
             Ok(RequestNameReply::PrimaryOwner | RequestNameReply::AlreadyOwner) => return,
             _ => {}
         }
@@ -645,7 +645,7 @@ mod tests {
     #[test]
     fn pixel_hints_are_downsampled_before_entering_the_queue() {
         let pixels = vec![127u8; 800 * 400 * 4];
-        let st = zbus::zvariant::Structure::from((800i32, 400i32, 3200i32, true, 8i32, 4i32, pixels));
+        let st = zbus::Structure::from((800i32, 400i32, 3200i32, true, 8i32, 4i32, pixels));
         let value = OwnedValue::try_from(Value::from(st)).unwrap();
         let Some(IconSource::Loaded(t)) = super::pixels(&value, 96) else { panic!("pixel hint rejected") };
         assert_eq!((t.width(), t.height()), (96, 48));

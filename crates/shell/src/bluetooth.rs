@@ -3,7 +3,7 @@ use gtk::glib;
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Duration;
-use zbus::zvariant::OwnedValue;
+use zbus::OwnedVariant as OwnedValue;
 
 fn glyph(icon: &str) -> &'static str {
     kit::bluez::symbol(icon)
@@ -62,14 +62,14 @@ pub fn start(app: &Rc<App>) {
         let Ok(rule) = zbus::MatchRule::builder()
             .msg_type(zbus::message::Type::Signal)
             .sender("org.bluez")
-            .and_then(|b| b.interface("org.freedesktop.DBus.Properties"))
-            .and_then(|b| b.member("PropertiesChanged"))
-            .and_then(|b| b.add_arg("org.bluez.Device1"))
-            .map(|b| b.build())
+            .interface("org.freedesktop.DBus.Properties")
+            .member("PropertiesChanged")
+            .add_arg("org.bluez.Device1")
+            .build()
         else {
             return;
         };
-        let Ok(stream) = zbus::MessageStream::for_match_rule(rule, &conn, Some(16)).await else { return };
+        let Ok(stream) = zbus::MessageStream::for_match_rule(rule, &conn, std::num::NonZeroUsize::new(16)).await else { return };
         let stream = kit::signals::drained(stream);
         while let Ok(msg) = stream.recv().await {
             let Ok(msg) = msg else { continue };
