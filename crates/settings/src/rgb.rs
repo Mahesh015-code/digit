@@ -90,7 +90,7 @@ fn content(tools: &gtk::Box, more: &gtk::Box) {
             prefs::get_bool(&prefs::read(), rgb::LOGIN, false));
         let Ok((devices, profiles)) = found else { return };
         if !devices.is_empty() { editor(&more, devices); }
-        profile_rows(&more, profiles);
+        if let Some(profiles) = profiles { profile_rows(&more, profiles); }
     });
 }
 

@@ -138,7 +138,9 @@ RGB lighting is off until you turn it on. Install the native `openrgb` package
 (tested with OpenRGB 1.1), open **Settings → System → Accessories** and turn on
 **RGB lighting**. Until then Digit never runs OpenRGB. Digit runs the CLI as your
 user. If a device is missing, check whether `openrgb --list-detailed` sees it
-with your normal account, then select **Refresh**.
+with your normal account, then select **Refresh**. On older versions, use
+`openrgb --list-devices`. Digit hides profile controls when OpenRGB lacks
+`--list-profiles`.
 
 Without a server, every OpenRGB call scans the hardware first, which can take
 seconds. While RGB lighting is on, Digit keeps a local server running

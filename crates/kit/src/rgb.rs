@@ -351,7 +351,11 @@ async fn detect(guard: &std::fs::File, cached: bool) -> Result<Vec<Device>, Stri
         && Some(&cache.usb) == usb.as_ref() {
         return Ok(parse(&cache.listing));
     }
-    let listing = run(guard, &["--list-detailed".into()]).await?;
+    // OpenRGB 0.9 includes modes and zones in the original device list.
+    let listing = match run(guard, &["--list-detailed".into()]).await {
+        Err(e) if e == "Error: Invalid option: --list-detailed" => run(guard, &["--list-devices".into()]).await?,
+        result => result?,
+    };
     let devices = parse(&listing);
     if let Some(usb) = usb {
         if usb_snapshot().as_ref() != Some(&usb) {
@@ -371,9 +375,15 @@ async fn profiles(guard: &std::fs::File) -> Result<Vec<String>, String> {
     Ok(out.lines().filter_map(numbered).map(|(_, name)| name.to_owned()).filter(|name| valid_profile(name)).collect())
 }
 
-pub async fn scan() -> Result<(Vec<Device>, Vec<String>), String> {
+pub async fn scan() -> Result<(Vec<Device>, Option<Vec<String>>), String> {
     let guard = lock().await?;
-    Ok((detect(&guard, true).await?, profiles(&guard).await?))
+    let devices = detect(&guard, true).await?;
+    // An unsupported profile list is distinct from an empty one (safe to save).
+    let names = match profiles(&guard).await {
+        Err(e) if e == "Error: Invalid option: --list-profiles" => None,
+        result => Some(result?),
+    };
+    Ok((devices, names))
 }
 
 pub async fn apply(mut devices: Vec<Device>, lights: Vec<Light>) -> Result<(), String> {
@@ -562,7 +572,7 @@ mod integration {
             assert_eq!(glib::find_program_in_path("openrgb").unwrap(), dir.join("openrgb"));
             glib::MainContext::new().block_on(async {
                 let (devices, names) = scan().await.unwrap();
-                assert_eq!(names, ["Gaming"]);
+                assert_eq!(names.unwrap(), ["Gaming"]);
                 let count = || std::fs::read_to_string(dir.join("scans")).unwrap().len();
                 assert_eq!(count(), 1);
                 scan().await.unwrap();
@@ -617,6 +627,18 @@ mod integration {
                 crate::prefs::set(LOGIN, true.into()).unwrap();
                 restore(true).await.unwrap();
                 assert_eq!(last(), "--profile\nGaming\n");
+
+                invalidate();
+                std::fs::write(dir.join("legacy"), "").unwrap();
+                let (devices, names) = scan().await.unwrap();
+                assert!(names.is_none());
+                assert_eq!(devices[0].id(), "Mouse|Legacy Mouse|123");
+                assert_eq!(devices[0].solid(), Some("Static"));
+                assert_eq!(devices[0].zones, ["Logo", "Scroll Wheel"]);
+                assert!(profile("Existing".into(), true).await.is_err());
+                invalidate();
+                std::fs::write(dir.join("denied"), "").unwrap();
+                assert_eq!(scan().await.unwrap_err(), "Error: Permission denied");
             });
             return;
         }
@@ -626,6 +648,15 @@ mod integration {
         std::fs::write(&mock, r#"#!/bin/sh
 cd "$DIGIT_RGB_TEST" || exit 1
 [ ! -e fail ] || exit 1
+if [ -e legacy ]; then
+    case "$1" in
+        --list-detailed)
+            if [ -e denied ]; then echo 'Error: Permission denied' >&2; exit 1; fi
+            echo 'Error: Invalid option: --list-detailed'; exit 1 ;;
+        --list-devices) printf "0: Legacy Mouse\\n  Type: Mouse\\n  Serial: 123\\n  Modes: [Static] Off\\n  Zones: Logo 'Scroll Wheel'\\n"; exit 0 ;;
+        --nodetect) echo 'Error: Invalid option: --list-profiles' >&2; exit 1 ;;
+    esac
+fi
 case "$1" in
     --list-detailed) printf x >> scans; printf '2: Test Mouse\n  Type: Mouse\n  Modes: [Direct] Off\n' ;;
     --nodetect) echo '0: Gaming'; if [ -e saved ]; then echo '1: Evening'; fi ;;
