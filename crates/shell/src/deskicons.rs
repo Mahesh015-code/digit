@@ -401,6 +401,7 @@ struct Desktop {
     output: String,
     primary: bool,
     keyboard: bool,
+    sequence: crate::wallpaper::Sequence,
     acquiring: bool,
     pointer_down: bool,
     /// Where the pointer is while it's over this desktop.
@@ -513,6 +514,7 @@ fn release_surface_for(d: &Rc<RefCell<Desktop>>, event: KeyboardEvent) -> bool {
         if !d.keyboard {
             return false;
         }
+        d.sequence = Default::default();
         d.keyboard = keyboard_requested(!d.selected.is_empty() || can_undo(), event);
         d.acquiring = false;
         (d.window.clone(), d.retiring.take())
@@ -1023,6 +1025,7 @@ fn create_surface(
         output,
         primary,
         keyboard: false,
+        sequence: Default::default(),
         acquiring: false,
         pointer_down: false,
         hover: None,
@@ -2191,8 +2194,19 @@ fn controllers(d: &Rc<RefCell<Desktop>>, paint: &Paint) {
         let Some(d) = weak.upgrade() else {
             return glib::Propagation::Proceed;
         };
-        if !d.borrow().keyboard {
-            return glib::Propagation::Proceed;
+        {
+            let mut desktop = d.borrow_mut();
+            if !desktop.keyboard || desktop.renaming.is_some() {
+                desktop.sequence = Default::default();
+                return glib::Propagation::Proceed;
+            }
+            if mods.intersects(gtk::accelerator_get_default_mod_mask()) {
+                desktop.sequence = Default::default();
+            } else if desktop.sequence.press(key.to_lower(), glib::monotonic_time())
+                && let Some(app) = desktop.app.upgrade()
+            {
+                app.wallpapers.reveal(&desktop.output, app.prefs.borrow().desktop_motion);
+            }
         }
         match key {
             gdk::Key::Return | gdk::Key::KP_Enter => {

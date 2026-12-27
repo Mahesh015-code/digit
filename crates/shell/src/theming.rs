@@ -296,8 +296,11 @@ pub fn refresh(chosen: Option<&str>, fallback: &str, image: Option<String>, forc
     let scheme = chosen.map(str::to_string).or_else(|| current.as_ref().map(|t| t.scheme.clone())).unwrap_or_else(|| fallback.to_string());
     let scheme = scheme.as_str();
     let image = image.or_else(crate::wallpaper::current).or_else(crate::wallpaper::found).or_else(|| current.as_ref().map(|t| t.wallpaper.clone()))?;
+    // An update may replace the bundled artwork in place.
+    let modified = |p: &std::path::Path| p.metadata().ok()?.modified().ok();
+    let replaced = image.ends_with("/digit-still.png") && modified(image.as_ref()) > modified(&theme::path());
     let fresh = match &current {
-        Some(t) if !force && t.wallpaper == image && t.scheme == scheme => {
+        Some(t) if !force && !replaced && t.wallpaper == image && t.scheme == scheme => {
             let mut cached = t.clone();
             if cached.lighting.is_empty() && let Some(new) = theme::generate(std::path::Path::new(&image), scheme) {
                 cached.lighting = new.lighting;

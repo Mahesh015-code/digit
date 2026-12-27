@@ -10,6 +10,10 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 
+mod secret;
+pub(crate) use secret::Sequence;
+
+const LAYERS: [&str; 9] = ["#1e2029", "#292c37", "#414555", "#5c6073", "#777c90", "#9399ad", "#b2b7c8", "#d0d4e1", "#eff1f5"];
 const SPAN: i64 = 1_400_000;
 
 pub use kit::wallfocus::Focus;
@@ -150,9 +154,8 @@ pub fn still(accent: Rgb, size: (i32, i32)) -> Option<Pixbuf> {
 
 fn render_still(accent: Option<Rgb>, hide_logo: bool, size: (i32, i32)) -> Option<Pixbuf> {
     let mut svg = include_str!("../../../data/wallpapers/Still.svg").to_owned();
-    let layers = ["#20202e", "#28283b", "#3b3b55", "#514e70", "#69618c", "#8476a9", "#a18ac9", "#bc9ee8", "#cca6f8"];
     if let Some(color) = accent {
-        for (layer, tone) in layers.into_iter().zip(theme::wallpaper_tones(color)) {
+        for (layer, tone) in LAYERS.into_iter().zip(theme::wallpaper_tones(color)) {
             svg = svg.replace(layer, &tone);
         }
     }
@@ -299,6 +302,12 @@ struct Frame {
 }
 
 impl Frame {
+    // Only Still carries logo and accent overrides. Keep its artwork fixed during a repaint.
+    fn repaint_of(&self, old: &Self) -> bool {
+        self.path == old.path && self.region == old.region && self.span_size == old.span_size && self.focus == old.focus
+            && (self.hide_logo != old.hide_logo || self.accent != old.accent)
+    }
+
     fn region_for(&self, w: f64, h: f64) -> Rect {
         let image = (self.texture.width() as f64 * self.region.w, self.texture.height() as f64 * self.region.h);
         self.region.sub(cover_crop(image, (w, h)))
@@ -313,15 +322,24 @@ impl Frame {
     }
 }
 
+#[derive(Clone, Copy, Default, PartialEq)]
+enum Transition {
+    #[default]
+    Reveal,
+    Blend,
+    Fade,
+}
+
 #[derive(Clone, Default)]
 struct Scene {
+    reveal: Option<secret::Reveal>,
     old: Option<Frame>,
     new: Option<Frame>,
     prime: Option<Frame>,
     warmed: bool,
     start: i64,
     span: i64,
-    blend: bool,
+    transition: Transition,
     ticking: bool,
 }
 
@@ -330,21 +348,22 @@ impl Scene {
         if motion::reduced() || self.old.is_none() || self.start == 0 {
             return 1.0;
         }
-        let span = if self.blend { self.span.max(1) } else { SPAN };
+        let span = if self.transition != Transition::Reveal { self.span.max(1) } else { SPAN };
         ((now - self.start) as f64 / span as f64).clamp(0.0, 1.0)
     }
 
     fn moving(&self, now: i64) -> bool {
-        self.prime.is_some() || self.progress(now) < 1.0
+        self.prime.is_some() || self.progress(now) < 1.0 || self.reveal.is_some()
     }
 
     fn step(&mut self, now: i64) {
+        if self.reveal.as_ref().is_some_and(|r| !r.active(now)) { self.reveal = None; }
         if self.prime.is_some() {
             if self.warmed {
                 self.old = self.new.take();
                 self.new = self.prime.take();
                 self.warmed = false;
-                self.blend = false;
+                self.transition = Transition::Reveal;
                 self.start = now;
             } else {
                 self.warmed = true;
@@ -360,16 +379,18 @@ impl Scene {
         let p = motion::REVEAL.at(t);
         s.push_clip(&bounds);
         if let (Some(old), true) = (&self.old, t < 1.0) {
-            let grow = if self.blend { 0.0 } else { 0.015 * p };
+            let grow = if self.transition != Transition::Reveal { 0.0 } else { 0.015 * p };
             s.append_scaled_texture(&old.texture, gsk::ScalingFilter::Linear, &old.fit(w, h, 1.0 + grow));
         }
         if let Some(new) = &self.new {
             if t >= 1.0 {
                 s.append_texture(&new.texture, &new.fit(w, h, 1.0));
-            } else if self.blend {
+                if let Some(reveal) = &self.reveal { reveal.draw(s, new, w, h, now); }
+            } else if self.transition != Transition::Reveal {
                 let e = motion::STANDARD.at(t);
                 s.push_opacity(e);
-                s.append_scaled_texture(&new.texture, gsk::ScalingFilter::Linear, &new.fit(w, h, 1.02 - 0.02 * e));
+                let zoom = if self.transition == Transition::Fade { 1.0 } else { 1.02 - 0.02 * e };
+                s.append_scaled_texture(&new.texture, gsk::ScalingFilter::Linear, &new.fit(w, h, zoom));
                 s.pop();
             } else {
                 let reach = (w * w + h * h).sqrt() / 2.0;
@@ -441,6 +462,7 @@ impl Canvas {
     fn show(&self, texture: Frame) {
         {
             let mut scene = self.imp().scene.borrow_mut();
+            scene.reveal = None;
             if scene.new.is_none() || motion::reduced() {
                 scene.old = None;
                 scene.prime = None;
@@ -485,11 +507,12 @@ impl Canvas {
         });
     }
 
-    fn swap(&self, texture: Frame, ms: i64) {
+    fn swap(&self, texture: Frame, ms: i64, transition: Transition) {
         if motion::reduced() { self.show(texture); return; }
         let now = glib::monotonic_time();
         {
             let mut scene = self.imp().scene.borrow_mut();
+            scene.reveal = None;
             let early = scene.old.is_some() && scene.progress(now) < 0.5;
             scene.prime = None;
             scene.warmed = false;
@@ -499,7 +522,7 @@ impl Canvas {
             }
             scene.start = now;
             scene.span = ms * 1000;
-            scene.blend = true;
+            scene.transition = transition;
         }
         self.tick();
     }
@@ -719,6 +742,7 @@ impl Wallpapers {
             let layers = gtk::Overlay::new();
             layers.set_child(Some(&canvas));
             window.set_child(Some(&layers));
+            secret::listen(self, &window, &meta.output);
             // Seed a hotplugged surface immediately; the correct region replaces it after decode.
             let seed = old.iter().find_map(|s| s.canvas.imp().scene.borrow().new.clone());
             if let Some(frame) = seed { canvas.show(frame); }
@@ -744,12 +768,42 @@ impl Wallpapers {
             let before = self.prefs.borrow();
             ["wallpaper_layout", "wallpapers", kit::wallfocus::KEY].iter().any(|key| before.get(*key) != prefs.get(*key))
         };
+        let icons_changed = self.prefs.borrow().get("desktop_icons") != prefs.get("desktop_icons");
         *self.prefs.borrow_mut() = prefs;
+        if icons_changed { self.background_focus(); }
         if changed {
             self.previews.borrow_mut().clear();
             self.load(Some(420));
         }
         before != self.theme_image()
+    }
+
+    // With icons enabled the desktop surface already owns keyboard focus.
+    fn background_focus(&self) {
+        let background = !kit::prefs::flag(&self.prefs.borrow(), "desktop_icons", true);
+        let path = background.then(bundled).flatten();
+        for screen in self.screens() {
+            let enabled = {
+                let scene = screen.canvas.imp().scene.borrow();
+                scene.prime.as_ref().or(scene.new.as_ref()).is_some_and(|frame| path.as_ref() == Some(&frame.path))
+            };
+            screen.window.set_keyboard_mode(if enabled { KeyboardMode::OnDemand } else { KeyboardMode::None });
+        }
+    }
+
+    pub fn reveal(&self, output: &str, animate: bool) {
+        let Some(path) = bundled() else { return };
+        let now = glib::monotonic_time();
+        let span = self.layout() == Layout::Span;
+        for screen in self.screens() {
+            if !span && screen.monitor.borrow().output != output { continue; }
+            let mut scene = screen.canvas.imp().scene.borrow_mut();
+            let Some(frame) = scene.new.as_ref() else { continue };
+            if frame.path != path || frame.hide_logo || scene.moving(now) { continue; }
+            scene.reveal = Some(secret::Reveal::new(now, frame.accent, animate && !motion::reduced()));
+            drop(scene);
+            screen.canvas.tick();
+        }
     }
 
     pub fn set_accent(self: &Rc<Self>, value: &str) {
@@ -989,9 +1043,16 @@ impl Wallpapers {
                     let before = screen.canvas.imp().scene.borrow().new.clone();
                     if before.as_ref().is_some_and(|f| f.path == frame.path && f.hide_logo == frame.hide_logo && f.accent == frame.accent && f.region == frame.region && f.span_size == frame.span_size && f.focus == frame.focus && f.texture.width() == frame.texture.width() && f.texture.height() == frame.texture.height()) { continue; }
                     let geometry_changed = before.as_ref().is_some_and(|f| f.path == frame.path && (f.region != frame.region || f.span_size != frame.span_size || f.focus != frame.focus));
-                    if let Some(ms) = fade.or(geometry_changed.then_some(420)) { screen.canvas.swap(frame, ms); } else { screen.canvas.show(frame); }
+                    if before.as_ref().is_some_and(|old| frame.repaint_of(old)) {
+                        screen.canvas.swap(frame, 260, Transition::Fade);
+                    } else if let Some(ms) = fade.or(geometry_changed.then_some(420)) {
+                        screen.canvas.swap(frame, ms, Transition::Blend);
+                    } else {
+                        screen.canvas.show(frame);
+                    }
                 }
             }
+            this.background_focus();
             let ready = this.ready.borrow_mut().take();
             if let Some(ready) = ready { glib::timeout_add_local_once(std::time::Duration::from_millis(150), ready); }
         });
@@ -1303,6 +1364,19 @@ mod tests {
         // A cancelled preview can reuse the previous frame even if the file has gone away.
         let restored = decode_frames(vec![Render { hide_logo: false, output: "left".into(), path: path.clone(), size: (80, 40), view: span_regions(&monitors)[0], focus: kit::wallfocus::CENTER }], Layout::Span, bounds(&monitors), path, vec![decoded[0].1.clone()], None);
         assert_eq!(restored[0].1.texture.as_ptr(), decoded[0].1.texture.as_ptr());
+    }
+
+    #[test]
+    fn still_repaints_only_fade_for_the_same_view() {
+        let texture = gdk::MemoryTexture::new(2, 1, gdk::MemoryFormat::R8g8b8a8, &glib::Bytes::from_owned(vec![255u8; 8]), 8).upcast();
+        let old = Frame { hide_logo: false, accent: None, texture, luma: Default::default(), tints: Default::default(), path: "still".into(), region: Rect { x: 0.0, y: 0.0, w: 1.0, h: 1.0 }, span_size: None, focus: kit::wallfocus::CENTER, blur: None };
+        let hidden = Frame { hide_logo: true, ..old.clone() };
+        let tinted = Frame { accent: Rgb::hex("#35d7b2"), ..old.clone() };
+        assert!(hidden.repaint_of(&old) && old.repaint_of(&hidden));
+        assert!(tinted.repaint_of(&old) && old.repaint_of(&tinted));
+        assert!(!old.repaint_of(&old));
+        assert!(!Frame { path: "other".into(), ..hidden }.repaint_of(&old));
+        assert!(!Frame { focus: (0.1, 0.2, 1.5), ..tinted }.repaint_of(&old));
     }
 
     #[test]
