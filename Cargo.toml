@@ -2,6 +2,9 @@
 members = ["crates/kit", "crates/shell", "crates/ctl", "crates/settings", "crates/store", "crates/files", "crates/snap"]
 resolver = "3"
 
+[workspace.package]
+license = "MIT"
+
 [profile.release]
 lto = "thin"
 strip = true
