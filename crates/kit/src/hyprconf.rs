@@ -272,7 +272,8 @@ pub(crate) fn fill(template: &str, values: &[(&str, &str)]) -> String {
 }
 
 fn autostart() -> String {
-    fill(AUTOSTART, &[("digit", &lua_str(&bin().join("digit").display().to_string()))])
+    let path = bin().join("digitctl").display().to_string().replace('\'', "'\\''");
+    fill(AUTOSTART, &[("digit", &lua_str(&format!("'{path}' supervise")))])
 }
 
 /// Connector-keyed assignments include unplugged displays. Ignore invalid numbers and

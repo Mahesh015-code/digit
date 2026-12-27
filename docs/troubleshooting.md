@@ -59,10 +59,21 @@ can take precedence over the package.
 
 ## Black screen or missing shell
 
+Digit sessions start the shell through `digitctl supervise`. The supervisor
+(`digit-watch`) restarts the shell after an unexpected exit, waiting one
+second after the first crash and two after the second. Three crashes within
+60 seconds stop automatic recovery. A normal exit or SIGTERM stops the shell.
+The supervisor leaves the independent lock process alone.
+
+Check `digit doctor` for the last recorded shell crash and the
+[shell log](#reporting-a-problem) for context. The report persists across
+logins. A running shell that stops responding requires manual intervention.
+
 1. If a terminal opens, run `digit msg status`. If it answers, avoid starting
    another shell. Check whether the problem affects every monitor.
 2. If the shell is missing, check `pgrep -a -x digit`. Only if no instance is
-   running, try `digit` in a terminal **inside the unlocked Digit session**.
+   running and `pgrep -x digit-watch` is empty, try `digitctl supervise` in a
+   terminal **inside the unlocked Digit session**. Use `digit` for a single run.
    Leave the terminal open to see startup errors.
 3. If the session exits immediately, return to your previous desktop and
    [check the log](#reporting-a-problem). If the screen went blank after

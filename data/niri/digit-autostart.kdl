@@ -1,2 +1,2 @@
 // Starts digit with niri. Written by digit.
-spawn-at-startup {{digit}}
+spawn-at-startup {{digit}} "supervise"

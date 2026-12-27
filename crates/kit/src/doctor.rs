@@ -69,6 +69,26 @@ fn services(checks: &mut Checks, bus: gio::BusType, names: &[(&'static str, &str
     }
 }
 
+/// Only numeric exit details are included in reports. Never copy shell log contents.
+#[derive(Serialize, serde::Deserialize)]
+pub struct ShellCrash {
+    pub unix_time: i64,
+    pub signal: Option<i32>,
+    pub exit_code: Option<i32>,
+    pub attempts: usize,
+    pub limit_reached: bool,
+}
+
+impl ShellCrash {
+    fn path() -> std::path::PathBuf {
+        glib::user_cache_dir().join("digit/last-shell-crash.json")
+    }
+
+    fn load() -> Option<Self> {
+        serde_json::from_slice(&std::fs::read(Self::path()).ok()?).ok()
+    }
+}
+
 #[derive(Serialize)]
 pub struct Report {
     version: &'static str,
@@ -81,6 +101,7 @@ pub struct Report {
     displays: Vec<Display>,
     graphics: Vec<String>,
     shell: &'static str,
+    last_shell_crash: Option<ShellCrash>,
     services: Checks,
     tools: Checks,
     optional: Checks,
@@ -116,6 +137,7 @@ pub fn collect() -> Report {
         displays: displays(),
         graphics: crate::gpu::gpus().iter().map(|g| format!("{} {} ({})", g.vendor, g.name, g.driver).trim().to_owned()).collect(),
         shell: if connected { "reachable" } else { "unreachable" },
+        last_shell_crash: ShellCrash::load(),
         services: checks,
         tools: tools(&["digitctl", "digit-settings", "digit-files", "digit-snap", "digit-store", "slurp", "wtype", "playerctl"]),
         optional: tools(&["openrgb", "flatpak", "kdeconnect-cli"]),
@@ -130,6 +152,12 @@ impl Report {
     pub fn text(&self) -> String {
         let mut out = format!("{} · {}\n{} · Linux {} · {}\nShell: {}\nCompositor: {}\n",
             version(), self.build_source, self.distribution, self.kernel, self.architecture, self.shell, self.compositor);
+        if let Some(c) = &self.last_shell_crash {
+            let when = glib::DateTime::from_unix_local(c.unix_time).ok().and_then(|d| d.format("%F %T").ok()).unwrap_or_default();
+            let cause = c.signal.map_or_else(|| format!("exit {}", c.exit_code.unwrap_or_default()), |s| format!("signal {s}"));
+            let action = if c.limit_reached { "restart limit reached" } else { "restart requested" };
+            let _ = writeln!(out, "Last shell crash: {when}, {cause}, {action}");
+        }
         for gpu in &self.graphics {
             let _ = writeln!(out, "GPU: {gpu}");
         }

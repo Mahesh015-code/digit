@@ -1,3 +1,5 @@
+mod supervisor;
+
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
@@ -43,6 +45,13 @@ const LOCAL: [&str; 4] = ["release", "theme", "auth", "--register"];
 
 fn main() {
     let mut words: Vec<String> = std::env::args().skip(1).collect();
+    if words.as_slice() == ["supervise"] {
+        if let Err(error) = supervisor::run() {
+            eprintln!("digitctl supervise: {error}");
+            std::process::exit(1);
+        }
+        return;
+    }
     if words.is_empty() || matches!(words[0].as_str(), "-h" | "--help") {
         words = vec!["help".into()];
     }

@@ -91,6 +91,8 @@ mod spectrum;
 mod stash;
 mod strip;
 mod switcher;
+#[path = "../../kit/src/shell_exit.rs"]
+mod shell_exit;
 mod syschart;
 mod sysmon;
 mod theming;
@@ -132,9 +134,18 @@ fn main() {
         Some("wallpaper") => wallpaper_cli(&args[1..]),
         Some("key") => key_cli(&args[1..]),
         Some("auth") => auth::helper(),
-        None => run(),
+        Some("supervise") if args.len() == 1 => {
+            // Compatibility with existing session files. Replace this GTK process.
+            use std::os::unix::process::CommandExt;
+            let ctl = std::env::current_exe().map(|p| p.with_file_name("digitctl")).unwrap_or_else(|_| "digitctl".into());
+            let err = std::process::Command::new(ctl).arg("supervise").exec();
+            eprintln!("digit supervise: {err}");
+            std::process::exit(1);
+        }
+        Some("--supervised") if args.len() == 1 => run(true),
+        None => run(false),
         Some(other) => {
-            eprintln!("digit: unknown command {other}\nusage: digit [--version | doctor [--json] | lock | release | key ACTION | theme [--scheme NAME] [IMAGE] | wallpaper IMAGE | msg open|close|toggle|note <words>]");
+            eprintln!("digit: unknown command {other}\nusage: digit [--version | doctor [--json] | lock | supervise | release | key ACTION | theme [--scheme NAME] [IMAGE] | wallpaper IMAGE | msg open|close|toggle|note <words>]");
             std::process::exit(2);
         }
     }
@@ -308,7 +319,7 @@ mod log_tests {
     }
 }
 
-fn run() {
+fn run(supervised: bool) {
     if ipc::running() {
         eprintln!("digit is already running");
         std::process::exit(1);
@@ -484,6 +495,7 @@ fn run() {
     }
     app.wallpapers.destroy();
     if RESTART.get() {
+        if supervised { std::process::exit(shell_exit::RESTART); }
         start_again();
     }
 }

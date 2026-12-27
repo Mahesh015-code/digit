@@ -456,7 +456,7 @@ fn generate() -> Result<bool, String> {
     let rules = format!("{RULES}{}", crate::winrules::kdl(&crate::winrules::read(&crate::prefs::read())));
     changed |= write_if_changed(&d.join("digit-rules.kdl"), &rules).map_err(e)?;
     changed |= write_if_changed(&d.join("digit-keybinds.kdl"), &render_keybinds(&binds)).map_err(e)?;
-    changed |= write_if_changed(&d.join("digit-autostart.kdl"), &fill(AUTOSTART, &[("digit", &kdl_str(&bin().join("digit").display().to_string()))])).map_err(e)?;
+    changed |= write_if_changed(&d.join("digit-autostart.kdl"), &fill(AUTOSTART, &[("digit", &kdl_str(&bin().join("digitctl").display().to_string()))])).map_err(e)?;
     Ok(changed)
 }
 

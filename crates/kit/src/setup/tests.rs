@@ -48,6 +48,8 @@ fn prepare_creates_session_files_and_preserves_user_changes() {
                 prepare(wm).unwrap();
                 let dir = root.join("digit").join(wm);
                 assert!(dir.join(main).is_file());
+                let startup = std::fs::read_to_string(dir.join("digit").join(format!("digit-autostart.{ext}"))).unwrap();
+                assert!(startup.contains("digitctl") && startup.contains("supervise"));
                 assert!(dir.join("digit").join(format!("init.{ext}")).is_file());
                 assert!(
                     dir.join("digit")
