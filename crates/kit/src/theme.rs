@@ -184,6 +184,17 @@ fn hex(c: Argb) -> String {
     format!("#{:02x}{:02x}{:02x}", c.red, c.green, c.blue)
 }
 
+/// Keep the lightness of each layer stable even for very dark or bright accents.
+pub fn wallpaper_tones(accent: Rgb) -> [String; 9] {
+    let byte = |v: f64| (v * 255.0).round() as u8;
+    let source = Hct::new(Argb::new(byte(accent.r), byte(accent.g), byte(accent.b)));
+    let chroma = if accent.r == accent.g && accent.g == accent.b { 0.0 } else { source.get_chroma().min(44.0) };
+    [13., 17., 26., 35., 44., 53., 62., 70., 76.].map(|tone| {
+        let strength = 0.16 + 0.84 * (tone - 13.) / 63.;
+        hex(Hct::from(source.get_hue(), chroma * strength, tone).into())
+    })
+}
+
 pub fn generate(image: &Path, name: &str) -> Option<Theme> {
     let (source, lighting) = source_colors(image)?;
     let dynamic = scheme(name, Hct::new(source));

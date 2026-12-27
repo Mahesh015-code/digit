@@ -161,6 +161,7 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/*.desktop
 %{_bindir}/digit-store
 %{_prefix}/lib/digit/
 %{_datadir}/applications/dev.digit.*.desktop
+%{_datadir}/backgrounds/digit-still.png
 %{_datadir}/fonts/digit/
 %{_datadir}/icons/hicolor/scalable/apps/dev.digit.*.svg
 %{_datadir}/wayland-sessions/digit-*.desktop

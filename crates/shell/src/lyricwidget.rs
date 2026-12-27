@@ -154,6 +154,8 @@ pub fn apply(app: &Rc<App>) {
     };
     let kept: Vec<String> = places.iter().filter(|_| alone).map(|p| p.1.clone()).collect();
     crate::alone::keep(&kept, moves);
+    let centers: Vec<_> = places.iter().filter(|p| p.2 == "center").map(|p| p.1.as_str()).collect();
+    app.wallpapers.keep_center_lyrics(&centers);
     if SHOWN.with_borrow(|s| *s != key) || CARDS.with_borrow(Vec::len) != places.len() {
         SHOWN.set(key);
         for c in CARDS.take() {
@@ -210,7 +212,9 @@ fn build(app: &Rc<App>, m: &gdk::Monitor, output: String, place: &str, k: f64, (
         let look = crate::deskcards::look(&app, &output, top, false, "lyrics");
         let (mut l, mut stage) = (live.borrow_mut(), stage.borrow_mut());
         let hides = app.covered(&output) || app.prefs.borrow().desktop_lyrics_tiled && crate::compositor::shows(&app.spaces.borrow(), &output, |s| s.tiled);
-        let at = l.step(crate::lyrics::now(now).filter(|_| !hides), now, moves);
+        let playing = crate::lyrics::now(now).filter(|_| !hides);
+        let has_words = playing.as_ref().is_some_and(|p| p.2);
+        let at = l.step(playing, now, moves);
         crate::alone::follow(&output, alone && l.view.target() > 0.0, moves);
         l.next = None;
         if let (Some(at), Some(song)) = (at, &l.song) {
@@ -247,6 +251,9 @@ fn build(app: &Rc<App>, m: &gdk::Monitor, output: String, place: &str, k: f64, (
             // The song before is gone: another that waits comes in with the next frame.
             stage.clear();
             l.next = Some(Due { fast: true, wait: 0.0 });
+        }
+        if center {
+            app.wallpapers.center_lyrics(&output, has_words || seen > 0.001);
         }
         if seen > 0.001 {
             s.push_opacity(seen);

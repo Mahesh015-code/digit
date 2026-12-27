@@ -3,9 +3,10 @@ use gtk::subclass::prelude::*;
 use gtk::{gdk, gio, glib, graphene, gsk, prelude::*};
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 use kit::motion;
+use kit::palette::Rgb;
 use kit::theme;
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -134,6 +135,35 @@ pub fn decode_all(path: &str, sizes: &[(i32, i32)], focus: Focus) -> Vec<((i32, 
     out
 }
 
+pub fn bundled() -> Option<String> {
+    std::iter::once(glib::user_data_dir()).chain(glib::system_data_dirs())
+        .map(|dir| dir.join("backgrounds/digit-still.png"))
+        .find(|path| path.is_file())
+        .map(|path| path.to_string_lossy().into_owned())
+}
+
+// The installed PNG remains the stable input for automatic theme extraction.
+// Only the built-in artwork is rendered from SVG with a custom accent.
+pub fn still(accent: Rgb, size: (i32, i32)) -> Option<Pixbuf> {
+    render_still(Some(accent), false, size)
+}
+
+fn render_still(accent: Option<Rgb>, hide_logo: bool, size: (i32, i32)) -> Option<Pixbuf> {
+    let mut svg = include_str!("../../../data/wallpapers/Still.svg").to_owned();
+    let layers = ["#20202e", "#28283b", "#3b3b55", "#514e70", "#69618c", "#8476a9", "#a18ac9", "#bc9ee8", "#cca6f8"];
+    if let Some(color) = accent {
+        for (layer, tone) in layers.into_iter().zip(theme::wallpaper_tones(color)) {
+            svg = svg.replace(layer, &tone);
+        }
+    }
+    if hide_logo {
+        svg = svg.replace(r#"id="wordmark""#, r#"display="none""#);
+    }
+    let stream = gio::MemoryInputStream::from_bytes(&glib::Bytes::from_owned(svg.into_bytes()));
+    let width = size.0.max((size.1 as f64 * 16.0 / 9.0).ceil() as i32).min(3840);
+    Pixbuf::from_stream_at_scale(&stream, width, -1, true, gio::Cancellable::NONE).ok()
+}
+
 pub fn found() -> Option<String> {
     let image = |p: &std::path::Path| {
         p.extension().and_then(|e| e.to_str()).is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "jpg" | "jpeg" | "png" | "webp" | "avif" | "jxl"))
@@ -253,6 +283,8 @@ fn rotation_images<'a>(images: &'a [String], current: &str, count: usize) -> Vec
 
 #[derive(Clone)]
 struct Frame {
+    hide_logo: bool,
+    accent: Option<Rgb>,
     texture: gdk::Texture,
     path: String,
     region: Rect,
@@ -483,6 +515,7 @@ impl Canvas {
 }
 
 struct Render {
+    hide_logo: bool,
     output: String,
     path: String,
     size: (i32, i32),
@@ -490,33 +523,46 @@ struct Render {
     focus: Focus,
 }
 
-fn decode_frames(requests: Vec<Render>, layout: Layout, b: Rect, global: String, live: Vec<Frame>) -> Vec<(String, Frame)> {
-    render_frames(requests, layout, b, global, |path, size, focus| {
-        if let Some(frame) = live.iter().find(|f| f.path == path && f.focus == focus &&
+fn decode_frames(requests: Vec<Render>, layout: Layout, b: Rect, global: String, live: Vec<Frame>, accent: Option<Rgb>) -> Vec<(String, Frame)> {
+    let built_in = bundled();
+    let tint = |path: &str| accent.filter(|_| built_in.as_deref() == Some(path));
+    let mut frames = render_frames(requests, layout, b, global, |path, size, focus, hide_logo| {
+        let hide_logo = hide_logo && built_in.as_deref() == Some(path);
+        if let Some(frame) = live.iter().find(|f| f.path == path && f.hide_logo == hide_logo && f.accent == tint(path) && f.focus == focus &&
             if layout == Layout::Span { f.span_size == Some(size) }
             else { f.span_size.is_none() && (f.texture.width(), f.texture.height()) == size }) {
             return Some(frame.texture.clone());
         }
+        if (hide_logo || tint(path).is_some())
+            && let Some(pb) = render_still(tint(path), hide_logo, ((size.0 as f64 * focus.2).ceil() as i32, (size.1 as f64 * focus.2).ceil() as i32))
+        {
+            return crate::stash::cover_at(&pb, size.0, size.1, focus).map(|pb| crate::stash::texture(&pb));
+        }
         if layout == Layout::Span { crate::stash::master(path, &[((size.0 as f64 * focus.2).round() as i32, (size.1 as f64 * focus.2).round() as i32)]).and_then(|pb| crate::stash::cover_at(&pb, size.0, size.1, focus)).map(|pb| crate::stash::texture(&pb)) }
         else { decode(path, size.0, size.1, focus) }
-    })
+    });
+    for (_, frame) in &mut frames {
+        frame.accent = tint(&frame.path);
+        frame.hide_logo &= built_in.as_deref() == Some(&frame.path);
+    }
+    frames
 }
 
 /// How bright a wallpaper is all over, and the colors it has.
 type Seen = (std::sync::Arc<Vec<f32>>, std::sync::Arc<Vec<kit::palette::Rgb>>);
 
-fn render_frames(requests: Vec<Render>, layout: Layout, b: Rect, global: String, mut decode: impl FnMut(&str, (i32, i32), Focus) -> Option<gdk::Texture>) -> Vec<(String, Frame)> {
+fn render_frames(requests: Vec<Render>, layout: Layout, b: Rect, global: String, mut decode: impl FnMut(&str, (i32, i32), Focus, bool) -> Option<gdk::Texture>) -> Vec<(String, Frame)> {
     let mut decoded = HashMap::new();
     let key = |f: Focus| ((f.0 * 100.0).round() as i32, (f.1 * 100.0).round() as i32, (f.2 * 100.0).round() as i32);
-    let mut get = |path: &str, size, focus: Focus| decoded.entry((path.to_string(), size, key(focus))).or_insert_with(|| decode(path, size, focus)).clone();
+    let mut get = |path: &str, size, focus: Focus, hide_logo| decoded.entry((path.to_string(), size, key(focus), hide_logo)).or_insert_with(|| decode(path, size, focus, hide_logo)).clone();
     let mut maps: HashMap<usize, Seen> = HashMap::new();
     let mut pixels: HashMap<usize, Pixbuf> = HashMap::new();
     let mut out = Vec::new();
-    for Render { output, mut path, size, view, focus } in requests {
-        let mut texture = get(&path, size, focus);
+    for Render { output, mut path, size, view, focus, hide_logo } in requests {
+        let mut texture = get(&path, size, focus, hide_logo);
         if texture.is_none() && path != global {
             path = global.clone();
-            texture = get(&path, size, focus);
+            texture = get(&path, size, focus, hide_logo);
         }
         if let Some(texture) = texture {
             let crop = cover_crop((texture.width() as f64, texture.height() as f64), if layout == Layout::Span { (b.w, b.h) } else { (size.0 as f64, size.1 as f64) });
@@ -528,7 +574,7 @@ fn render_frames(requests: Vec<Render>, layout: Layout, b: Rect, global: String,
                 (std::sync::Arc::new(small.chunks_exact(4).map(|p| luminance(p[0], p[1], p[2]) as f32).collect()), std::sync::Arc::new(crate::media::tints(&small, (128, 72))))
             }).clone();
             let aspect = if layout == Layout::Span { (view.w * b.w) / (view.h * b.h).max(f64::EPSILON) } else { size.0 as f64 / size.1.max(1) as f64 };
-            let mut frame = Frame { texture, path, region, luma, tints, span_size: (layout == Layout::Span).then_some(size), focus, blur: None };
+            let mut frame = Frame { hide_logo, accent: None, texture, path, region, luma, tints, span_size: (layout == Layout::Span).then_some(size), focus, blur: None };
             frame.blur = soften(&whole, frame.region_for(aspect * 1000.0, 1000.0), aspect);
             out.push((output, frame));
         }
@@ -615,6 +661,8 @@ impl DecodeQueue {
 
 #[derive(Default)]
 pub struct Wallpapers {
+    accent: Cell<Option<Rgb>>,
+    lyrics: RefCell<HashSet<String>>,
     screens: RefCell<Vec<Rc<Screen>>>,
     shown: RefCell<String>,
     mode: RefCell<Option<String>>,
@@ -702,6 +750,39 @@ impl Wallpapers {
             self.load(Some(420));
         }
         before != self.theme_image()
+    }
+
+    pub fn set_accent(self: &Rc<Self>, value: &str) {
+        let next = kit::style::custom_accent(value).map(|a| a.0);
+        if self.accent.replace(next) == next || self.is_empty() { return; }
+        self.refresh_still();
+    }
+
+    pub fn center_lyrics(self: &Rc<Self>, output: &str, visible: bool) {
+        let mut lyrics = self.lyrics.borrow_mut();
+        if lyrics.contains(output) == visible { return; }
+        if visible { lyrics.insert(output.to_owned()); } else { lyrics.remove(output); }
+        drop(lyrics);
+        self.refresh_still();
+    }
+
+    pub fn keep_center_lyrics(self: &Rc<Self>, outputs: &[&str]) {
+        let mut lyrics = self.lyrics.borrow_mut();
+        let count = lyrics.len();
+        lyrics.retain(|output| outputs.contains(&output.as_str()));
+        if lyrics.len() == count { return; }
+        drop(lyrics);
+        self.refresh_still();
+    }
+
+    fn refresh_still(self: &Rc<Self>) {
+        let visible = bundled().is_some_and(|path| {
+            self.screens().iter().any(|s| {
+                let scene = s.canvas.imp().scene.borrow();
+                [scene.new.as_ref(), scene.prime.as_ref()].into_iter().flatten().any(|f| f.path == path)
+            })
+        });
+        if visible || self.decode_queue.running.get() { self.load(Some(420)); }
     }
 
     pub fn size_of(&self, output: &str) -> Option<(i32, i32)> {
@@ -875,6 +956,7 @@ impl Wallpapers {
         let span_size = ((b.w * scale).ceil() as i32, (b.h * scale).ceil() as i32);
         let regions = span_regions(&monitors);
         let prefs = self.prefs.borrow().clone();
+        let accent = self.accent.get();
         let previews = self.previews.borrow().clone();
         let global = self.shown();
         let mut requests = Vec::new();
@@ -882,7 +964,10 @@ impl Wallpapers {
             let path = if layout == Layout::Span { previews.values().next() } else { previews.get(&monitor.output) };
             let path = path.cloned().or_else(|| self.mode.borrow().clone()).unwrap_or_else(|| image_for(layout, &prefs, &monitor.output, &global).to_string());
             let focus = kit::wallfocus::read(&prefs, if layout == Layout::Span { kit::wallfocus::SPAN } else { &monitor.output });
-            requests.push(Render { output: monitor.output.clone(), path, size: if layout == Layout::Span { span_size } else { monitor.pixels() }, view: region, focus });
+            // A span shares one texture, including a wordmark that may cross the seam.
+            let lyrics = self.lyrics.borrow();
+            let hide_logo = if layout == Layout::Span { !lyrics.is_empty() } else { lyrics.contains(&monitor.output) };
+            requests.push(Render { hide_logo, output: monitor.output.clone(), path, size: if layout == Layout::Span { span_size } else { monitor.pixels() }, view: region, focus });
         }
         // Reuse live frames as well as the disk cache. A span keeps one shared texture,
         // including while changing geometry or previewing on multiple outputs.
@@ -893,7 +978,7 @@ impl Wallpapers {
         let this = self.clone();
         glib::spawn_future_local(async move {
             let frames = gio::spawn_blocking(move || {
-                decode_frames(requests, layout, b, global, live)
+                decode_frames(requests, layout, b, global, live, accent)
             }).await;
             if let Some(fade) = this.decode_queue.finish() { this.load(fade); return; }
             let Ok(frames) = frames else { return };
@@ -902,7 +987,7 @@ impl Wallpapers {
             for (output, frame) in frames {
                 if let Some(screen) = screens.iter().find(|s| s.monitor.borrow().output == output) {
                     let before = screen.canvas.imp().scene.borrow().new.clone();
-                    if before.as_ref().is_some_and(|f| f.path == frame.path && f.region == frame.region && f.span_size == frame.span_size && f.focus == frame.focus && f.texture.width() == frame.texture.width() && f.texture.height() == frame.texture.height()) { continue; }
+                    if before.as_ref().is_some_and(|f| f.path == frame.path && f.hide_logo == frame.hide_logo && f.accent == frame.accent && f.region == frame.region && f.span_size == frame.span_size && f.focus == frame.focus && f.texture.width() == frame.texture.width() && f.texture.height() == frame.texture.height()) { continue; }
                     let geometry_changed = before.as_ref().is_some_and(|f| f.path == frame.path && (f.region != frame.region || f.span_size != frame.span_size || f.focus != frame.focus));
                     if let Some(ms) = fade.or(geometry_changed.then_some(420)) { screen.canvas.swap(frame, ms); } else { screen.canvas.show(frame); }
                 }
@@ -971,6 +1056,48 @@ fn region_luma(data: &[f32], w: usize, h: usize, region: Rect, band: f64) -> f64
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hiding_the_wordmark_only_changes_the_middle_in_both_palettes() {
+        for accent in [None, Rgb::hex("#35d7b2")] {
+            let shown = render_still(accent, false, (640, 360)).unwrap();
+            let hidden = render_still(accent, true, (640, 360)).unwrap();
+            let a = shown.read_pixel_bytes();
+            let b = hidden.read_pixel_bytes();
+            assert_ne!(a, b);
+            let stride = hidden.rowstride() as usize;
+            let channels = hidden.n_channels() as usize;
+            let center = &b[180 * stride + 320 * channels..][..channels];
+            for y in 0..360 {
+                for x in 0..640 {
+                    let i = y * stride + x * channels;
+                    let pixel = &b[i..i + channels];
+                    if (280..360).contains(&x) && (155..205).contains(&y) {
+                        assert_eq!(pixel, center);
+                    } else {
+                        assert_eq!(pixel, &a[i..i + channels]);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn still_follows_the_accent_without_lightening_the_middle() {
+        let render = |color| still(Rgb::hex(color).unwrap(), (640, 360)).unwrap();
+        let mint = render("#35d7b2");
+        let peach = render("#ff9060");
+        for pb in [&mint, &peach] {
+            assert_eq!((pb.width(), pb.height()), (640, 360));
+            let pixels = pb.read_pixel_bytes();
+            let mid = (180 * pb.rowstride() + 255 * pb.n_channels()) as usize;
+            assert!(pixels[mid..mid + 3].iter().all(|c| *c < 65));
+        }
+        let green = mint.read_pixel_bytes();
+        let orange = peach.read_pixel_bytes();
+        assert!(green[1] > green[0]);
+        assert!(orange[0] > orange[1]);
+    }
 
     #[test]
     fn decode_queue_replaces_pending_requests_with_the_latest() {
@@ -1137,13 +1264,35 @@ mod tests {
     }
 
     #[test]
+    fn centered_lyrics_on_one_output_do_not_hide_another_outputs_wordmark() {
+        let monitors = [monitor("left", 0.0, 0.0, 80.0, 40.0, 1.0), monitor("right", 80.0, 0.0, 80.0, 40.0, 1.0)];
+        let requests = monitors.iter().map(|m| Render {
+            output: m.output.clone(), hide_logo: m.output == "left", path: "still".into(),
+            size: (80, 40), view: Rect { x: 0.0, y: 0.0, w: 1.0, h: 1.0 }, focus: kit::wallfocus::CENTER,
+        }).collect();
+        let frames = render_frames(requests, Layout::Same, bounds(&monitors), "still".into(), |_, size, _, hide| {
+            Some(crate::stash::texture(&render_still(None, hide, size)?))
+        });
+        assert_eq!(frames.len(), 2);
+        assert_ne!(frames[0].1.texture.as_ptr(), frames[1].1.texture.as_ptr());
+        let walls = Rc::new(Wallpapers::default());
+        walls.center_lyrics("left", true);
+        walls.center_lyrics("right", true);
+        walls.keep_center_lyrics(&["right"]);
+        assert!(!walls.lyrics.borrow().contains("left"));
+        assert!(walls.lyrics.borrow().contains("right"));
+        walls.center_lyrics("right", false);
+        assert!(walls.lyrics.borrow().is_empty());
+    }
+
+    #[test]
     fn span_decodes_one_shared_texture_for_all_outputs() {
         let path = "/no-file-needed.png".to_string();
         let texture: gdk::Texture = gdk::MemoryTexture::new(80, 40, gdk::MemoryFormat::R8g8b8a8, &glib::Bytes::from_owned(vec![255u8; 80 * 40 * 4]), 80 * 4).upcast();
         let monitors = [monitor("left", 0.0, 0.0, 40.0, 40.0, 1.0), monitor("right", 40.0, 0.0, 40.0, 40.0, 1.0)];
-        let requests = monitors.iter().zip(span_regions(&monitors)).map(|(m, view)| Render { output: m.output.clone(), path: path.clone(), size: (80, 40), view, focus: kit::wallfocus::CENTER }).collect();
+        let requests = monitors.iter().zip(span_regions(&monitors)).map(|(m, view)| Render { hide_logo: false, output: m.output.clone(), path: path.clone(), size: (80, 40), view, focus: kit::wallfocus::CENTER }).collect();
         let mut decodes = 0;
-        let decoded = render_frames(requests, Layout::Span, bounds(&monitors), path.clone(), |_, _, _| {
+        let decoded = render_frames(requests, Layout::Span, bounds(&monitors), path.clone(), |_, _, _, _| {
             decodes += 1;
             Some(texture.clone())
         });
@@ -1152,14 +1301,14 @@ mod tests {
         assert_eq!(decoded[0].1.texture.as_ptr(), decoded[1].1.texture.as_ptr());
         close(decoded[0].1.region.x + decoded[0].1.region.w, decoded[1].1.region.x);
         // A cancelled preview can reuse the previous frame even if the file has gone away.
-        let restored = decode_frames(vec![Render { output: "left".into(), path: path.clone(), size: (80, 40), view: span_regions(&monitors)[0], focus: kit::wallfocus::CENTER }], Layout::Span, bounds(&monitors), path, vec![decoded[0].1.clone()]);
+        let restored = decode_frames(vec![Render { hide_logo: false, output: "left".into(), path: path.clone(), size: (80, 40), view: span_regions(&monitors)[0], focus: kit::wallfocus::CENTER }], Layout::Span, bounds(&monitors), path, vec![decoded[0].1.clone()], None);
         assert_eq!(restored[0].1.texture.as_ptr(), decoded[0].1.texture.as_ptr());
     }
 
     #[test]
     fn old_frame_covers_a_resized_output_without_distortion() {
         let texture = gdk::MemoryTexture::new(80, 40, gdk::MemoryFormat::R8g8b8a8, &glib::Bytes::from_owned(vec![255u8; 80 * 40 * 4]), 80 * 4).upcast();
-        let frame = Frame { texture, luma: Default::default(), tints: Default::default(), path: "image".into(), region: Rect { x: 0.0, y: 0.0, w: 1.0, h: 1.0 }, span_size: None, focus: kit::wallfocus::CENTER, blur: None };
+        let frame = Frame { hide_logo: false, accent: None, texture, luma: Default::default(), tints: Default::default(), path: "image".into(), region: Rect { x: 0.0, y: 0.0, w: 1.0, h: 1.0 }, span_size: None, focus: kit::wallfocus::CENTER, blur: None };
         assert_eq!(frame.region_for(40.0, 40.0), Rect { x: 0.25, y: 0.0, w: 0.5, h: 1.0 });
         let fit = frame.fit(40.0, 40.0, 1.0);
         close(fit.width() as f64 / fit.height() as f64, 2.0);
@@ -1169,7 +1318,7 @@ mod tests {
     #[test]
     fn transition_keeps_the_previous_crop_until_the_new_region_is_warm() {
         let texture = gdk::MemoryTexture::new(2, 1, gdk::MemoryFormat::R8g8b8a8, &glib::Bytes::from_owned(vec![255u8; 8]), 8).upcast();
-        let old = Frame { texture, luma: Default::default(), tints: Default::default(), path: "image".into(), region: Rect { x: 0.0, y: 0.0, w: 0.5, h: 1.0 }, span_size: Some((2, 1)), focus: kit::wallfocus::CENTER, blur: None };
+        let old = Frame { hide_logo: false, accent: None, texture, luma: Default::default(), tints: Default::default(), path: "image".into(), region: Rect { x: 0.0, y: 0.0, w: 0.5, h: 1.0 }, span_size: Some((2, 1)), focus: kit::wallfocus::CENTER, blur: None };
         let new = Frame { region: Rect { x: 0.5, ..old.region }, ..old.clone() };
         let mut scene = Scene { new: Some(old.clone()), prime: Some(new.clone()), ..Scene::default() };
         scene.step(100);
@@ -1212,7 +1361,7 @@ mod tests {
         let texture: gdk::Texture = gdk::MemoryTexture::new(80, 40, gdk::MemoryFormat::R8g8b8a8, &glib::Bytes::from_owned(vec![255u8; 80 * 40 * 4]), 80 * 4).upcast();
         let monitors = [monitor("a", 0.0, 0.0, 80.0, 40.0, 1.0)];
         let mut asked = Vec::new();
-        let frames = render_frames(vec![Render { output: "a".into(), path: "p".into(), size: (80, 40), view: span_regions(&monitors)[0], focus: (0.5, 0.0, 1.0) }], Layout::Same, bounds(&monitors), "p".into(), |_, _, focus| {
+        let frames = render_frames(vec![Render { hide_logo: false, output: "a".into(), path: "p".into(), size: (80, 40), view: span_regions(&monitors)[0], focus: (0.5, 0.0, 1.0) }], Layout::Same, bounds(&monitors), "p".into(), |_, _, focus, _| {
             asked.push(focus);
             Some(texture.clone())
         });
@@ -1224,15 +1373,15 @@ mod tests {
     #[test]
     fn a_live_frame_is_not_reused_for_another_focus() {
         let texture: gdk::Texture = gdk::MemoryTexture::new(80, 40, gdk::MemoryFormat::R8g8b8a8, &glib::Bytes::from_owned(vec![255u8; 80 * 40 * 4]), 80 * 4).upcast();
-        let live = Frame { texture: texture.clone(), luma: Default::default(), tints: Default::default(), path: "/gone.png".into(), region: Rect { x: 0.0, y: 0.0, w: 1.0, h: 1.0 }, span_size: None, focus: kit::wallfocus::CENTER, blur: None };
+        let live = Frame { hide_logo: false, accent: None, texture: texture.clone(), luma: Default::default(), tints: Default::default(), path: "/gone.png".into(), region: Rect { x: 0.0, y: 0.0, w: 1.0, h: 1.0 }, span_size: None, focus: kit::wallfocus::CENTER, blur: None };
         let monitors = [monitor("a", 0.0, 0.0, 80.0, 40.0, 1.0)];
-        let request = |focus| vec![Render { output: "a".into(), path: "/gone.png".into(), size: (80, 40), view: span_regions(&monitors)[0], focus }];
+        let request = |focus| vec![Render { hide_logo: false, output: "a".into(), path: "/gone.png".into(), size: (80, 40), view: span_regions(&monitors)[0], focus }];
         // The same focus reuses the frame even though the file is gone ...
-        let same = decode_frames(request(kit::wallfocus::CENTER), Layout::Same, bounds(&monitors), "/gone.png".into(), vec![live.clone()]);
+        let same = decode_frames(request(kit::wallfocus::CENTER), Layout::Same, bounds(&monitors), "/gone.png".into(), vec![live.clone()], None);
         assert_eq!(same.len(), 1);
         assert_eq!(same[0].1.texture.as_ptr(), texture.as_ptr());
         // ... a new one does not: it needs a decode, and there is no file to decode.
-        assert!(decode_frames(request((0.5, 0.0, 1.0)), Layout::Same, bounds(&monitors), "/gone.png".into(), vec![live]).is_empty());
+        assert!(decode_frames(request((0.5, 0.0, 1.0)), Layout::Same, bounds(&monitors), "/gone.png".into(), vec![live], None).is_empty());
     }
 
     #[test]

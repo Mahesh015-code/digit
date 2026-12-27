@@ -173,7 +173,11 @@ fn original(app: &App, output: &str, mode: Option<&str>) -> String {
 thread_local! {
     static SLIDE_EVERY: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
     static SLIDES: RefCell<Option<glib::SourceId>> = const { RefCell::new(None) };
-    static WALL_DIR: RefCell<String> = RefCell::new(kit::prefs::text(&crate::config::table(), "wall_dir", ""));
+    static WALL_DIR: RefCell<(String, bool)> = RefCell::new(source_settings(&crate::config::table()));
+}
+
+fn source_settings(table: &toml::Table) -> (String, bool) {
+    (kit::prefs::text(table, "wall_dir", ""), kit::prefs::flag(table, "show_digit_wallpaper", true))
 }
 
 /// The settings changed (called by the shell's watch on them): reload the selected source in
@@ -183,7 +187,7 @@ pub fn prefs_changed(app: &Rc<App>) {
     let picker = app.picker.borrow().clone();
     if let Some(picker) = picker { picker.refresh_layout(); }
     let table = crate::config::table();
-    let dir = kit::prefs::text(&table, "wall_dir", "");
+    let dir = source_settings(&table);
     let changed = WALL_DIR.with(|old| old.replace(dir.clone()) != dir);
     if changed {
         let picker = app.picker.borrow().clone();
@@ -237,10 +241,19 @@ fn source_dir(source: Source) -> Option<std::path::PathBuf> {
 fn list(source: Source) -> Vec<String> {
     match source {
         Source::Yours => {
-            unique_images(wallpaper::used())
+            let mut images = wallpaper::used();
+            images.extend(wallpaper::bundled());
+            unique_images(images)
         }
         other => source_dir(other).map(|d| wallpaper::listed(&d)).unwrap_or_default(),
     }
+}
+
+fn include_current(images: &mut Vec<String>, current: &str, hidden: Option<&str>) {
+    if !current.is_empty() && !images.iter().any(|p| p == current) {
+        images.insert(0, current.to_owned());
+    }
+    if let Some(path) = hidden { images.retain(|p| p != path); }
 }
 
 fn unique_paths(paths: impl IntoIterator<Item = String>) -> Vec<String> {
@@ -407,7 +420,10 @@ fn build(master: &gdk::gdk_pixbuf::Pixbuf, kind: &str, sf: f64) -> Option<gdk::T
     Some(gdk::MemoryTexture::new(pw, ph, gdk::MemoryFormat::B8g8r8a8Premultiplied, &glib::Bytes::from_owned(bytes), stride).upcast())
 }
 
-fn cards(path: &str, want: &[&'static str], sf: f64) -> Vec<(&'static str, gdk::Texture)> {
+fn cards(path: &str, want: &[&'static str], sf: f64, accent: Option<Rgb>) -> Vec<(&'static str, gdk::Texture)> {
+    if let Some(color) = accent && let Some(pb) = wallpaper::still(color, ((BIG_W * sf) as i32, (BIG_H * sf) as i32)) {
+        return want.iter().filter_map(|&kind| Some((kind, build(&pb, kind, sf)?))).collect();
+    }
     let mut out = Vec::new();
     let mut make = Vec::new();
     for &kind in want {
@@ -860,11 +876,12 @@ impl Picker {
             {
                 let mut s = state.borrow_mut();
                 if s.listing != generation || !s.open { return; }
-                s.all = Rc::new(all);
-                if source == Source::Yours && !s.original.is_empty() && !s.all.contains(&s.original) {
-                    let original = s.original.clone();
-                    Rc::make_mut(&mut s.all).insert(0, original);
+                let mut all = all;
+                if source == Source::Yours {
+                    let hidden = wallpaper::bundled().filter(|_| !kit::prefs::flag(&crate::config::table(), "show_digit_wallpaper", true));
+                    include_current(&mut all, &s.original, hidden.as_deref());
                 }
+                s.all = Rc::new(all);
             }
             Picker(state).refilter();
         });
@@ -995,6 +1012,17 @@ impl Picker {
         });
     }
 
+    pub(crate) fn accent_changed(&self) {
+        let Some(path) = wallpaper::bundled() else { return };
+        let mut s = self.0.borrow_mut();
+        s.big.remove(&path);
+        s.side.remove(&path);
+        s.thumbs.remove(&path);
+        if !s.open { return; }
+        drop(s);
+        self.request_thumbs();
+    }
+
     fn request_thumbs(&self) {
         let canvas = self.0.borrow().canvas.clone();
         let sf = canvas.scale_factor().max(1) as f64;
@@ -1052,12 +1080,16 @@ impl Picker {
     }
 
     fn fetch(&self, job: Job, sf: f64) {
+        let bundled = job.path.ends_with("/digit-still.png") && wallpaper::bundled().as_ref() == Some(&job.path);
+        let accent = if bundled {
+            kit::style::custom_accent(&self.0.borrow().app.prefs.borrow().ui_accent).map(|a| a.0)
+        } else { None };
         let weak = Rc::downgrade(&self.0);
         glib::spawn_future_local(async move {
             let Job { path, kinds } = job;
             let file = path.clone();
             let want = kinds.clone();
-            let made = gio::spawn_blocking(move || cards(&file, &want, sf)).await.unwrap_or_default();
+            let made = gio::spawn_blocking(move || cards(&file, &want, sf, accent)).await.unwrap_or_default();
             let Some(state) = weak.upgrade() else { return };
             {
                 let mut s = state.borrow_mut();
@@ -1066,6 +1098,11 @@ impl Picker {
                     s.pending.retain(|p| *p != tag);
                 }
                 s.busy = s.busy.saturating_sub(1);
+                if bundled && s.open && accent != kit::style::custom_accent(&s.app.prefs.borrow().ui_accent).map(|a| a.0) {
+                    drop(s);
+                    Picker(state).request_thumbs();
+                    return;
+                }
                 if s.open {
                     let now = glib::monotonic_time();
                     let warm = s.fade.value(now) < 0.05;
@@ -1447,6 +1484,17 @@ mod tests {
         assert_eq!(grid.0.len(), 35);
         assert!(grid.keeps("43", "grid") && !grid.keeps("43", "side"));
         assert!(Previews::new(&[], 0, None).0.is_empty());
+    }
+
+    #[test]
+    fn hidden_digit_wallpaper_stays_out_even_when_current_or_in_history() {
+        let mut items = vec!["/digit.png".to_owned(), "/mine/digit.png".to_owned()];
+        include_current(&mut items, "/digit.png", Some("/digit.png"));
+        assert_eq!(items, ["/mine/digit.png"]);
+        include_current(&mut items, "/digit.png", Some("/digit.png"));
+        assert_eq!(items, ["/mine/digit.png"]);
+        include_current(&mut items, "/digit.png", None);
+        assert_eq!(items, ["/digit.png", "/mine/digit.png"]);
     }
 
     #[test]

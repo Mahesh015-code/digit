@@ -39,6 +39,7 @@ install:
 	@for f in $(if $(FONTS),$(FONT_FILES)); do [ -e "$(FONTS)/$$f" ] || { echo "The fonts are missing: run make fonts first, without sudo."; exit 1; }; done
 	@case "$(PREFIX)" in *[!A-Za-z0-9_./+-]*) echo "Login screens can't start a session from $(PREFIX); use a folder without spaces or quotes."; exit 1; esac
 	for b in $(BINS); do $(INSTALL) -Dm755 target/release/$$b "$(BIN)/$$b" || exit 1; done
+	$(INSTALL) -Dm644 data/wallpapers/Still.png "$(SHARE)/backgrounds/digit-still.png"
 	$(INSTALL) -Dm755 data/session/digit-session "$(BIN)/digit-session"
 	for f in data/applications/*.desktop; do t="$(SHARE)/applications/$${f##*/}"; $(INSTALL) -Dm644 $$f "$$t" && sed -i 's|^Exec=digit-|Exec=$(FROM)digit-|' "$$t" || exit 1; done
 	for f in data/icons/hicolor/scalable/apps/*.svg; do $(INSTALL) -Dm644 $$f "$(SHARE)/icons/hicolor/scalable/apps/$${f##*/}" || exit 1; done
@@ -50,6 +51,7 @@ install:
 	@[ -n "$(DESTDIR)" ] || $(MAKE) --no-print-directory caches
 
 uninstall:
+	rm -f "$(SHARE)/backgrounds/digit-still.png"
 	for b in $(BINS) digit-session; do rm -f "$(BIN)/$$b"; done
 	for f in Settings Store Files Snap; do rm -f "$(SHARE)/applications/dev.digit.$$f.desktop" "$(SHARE)/icons/hicolor/scalable/apps/dev.digit.$$f.svg"; done
 	for f in $(FONT_FILES) 'ReadexPro[HEXP,wght].ttf' 'Rubik[wght].ttf'; do rm -f "$(SHARE)/fonts/digit/$$f"; done

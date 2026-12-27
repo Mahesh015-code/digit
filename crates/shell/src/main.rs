@@ -334,7 +334,10 @@ fn run() {
         icons::theme(app.cfg.icon_theme.as_deref());
     }
     if app.cfg.wallpaper {
-        if let Some(path) = wallpaper::current().or_else(wallpaper::found).or_else(|| app.cfg.wallpapers.values().find(|p| std::path::Path::new(p).is_file()).cloned()) {
+        let initial = wallpaper::current().or_else(wallpaper::found)
+            .or_else(|| app.cfg.wallpapers.values().find(|p| std::path::Path::new(p).is_file()).cloned())
+            .or_else(wallpaper::bundled);
+        if let Some(path) = initial {
             wallpaper::remember(&path);
             app.wallpapers.set(path);
         }

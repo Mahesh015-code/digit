@@ -496,6 +496,8 @@ fn source(body: &gtk::Box, t: &toml::Table) {
     });
     end.append(&pick);
     card.append(&row);
+    crate::desktop::toggle(&card, "wallpaper", "Show Digit wallpaper in picker", "", "show_digit_wallpaper",
+        prefs::get_bool(t, "show_digit_wallpaper", true));
     let every = prefs::get_f64(t, "wallpaper_every", 0.0);
     let every = if every.is_finite() && every >= 1.0 { format!("{}", every.round() as i64) } else { "0".into() };
     choice(&card, "timer", "Change automatically", "", "wallpaper_every", &[("0", "Off"), ("15", "Every 15 minutes"), ("30", "Every 30 minutes"), ("60", "Every hour"), ("180", "Every 3 hours"), ("1440", "Every day")], &every);

@@ -341,6 +341,7 @@ impl App {
                 app.warm.set(true);
             }
         });
+        app.wallpapers.set_accent(&app.prefs.borrow().ui_accent);
         app.tick_clock();
         app
     }
@@ -674,6 +675,10 @@ impl App {
         kit::app::trim_later(2500);
         crate::screens::set_chosen(&next.primary_monitor);
         let before = self.prefs.replace(next.clone());
+        if before.ui_accent != next.ui_accent {
+            self.wallpapers.set_accent(&next.ui_accent);
+            if let Some(picker) = self.picker.borrow().as_ref() { picker.accent_changed(); }
+        }
         if before.modes != next.modes {
             crate::modes::apply(self, Some(&before.modes), &next.modes);
         }
