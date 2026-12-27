@@ -318,7 +318,7 @@ fn editor(state: &Rc<State>, content: &gtk::Box, head: &gtk::Box, name: &Name, w
     content.append(&row);
 
     let mine = name.clone();
-    crate::desktop::accent_tiles(content, m.accent.as_deref().unwrap_or(""), true, move |value| {
+    crate::desktop::accent_swatches(content, m.accent.as_deref().unwrap_or(""), true, move |value| {
         change(&mine, |m| m.accent = (!value.is_empty()).then(|| value.into()))
     });
 

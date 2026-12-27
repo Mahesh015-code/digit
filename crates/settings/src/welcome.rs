@@ -177,6 +177,10 @@ fn step(index: usize, t: &toml::Table) -> gtk::Widget {
             lead.set_max_width_chars(56);
             lead.set_halign(gtk::Align::Center);
             page.append(&lead);
+            let card = ui::card();
+            card.set_halign(gtk::Align::Center);
+            accent(&card, t);
+            page.append(&card);
         }
         1 => {
             page.append(&header("notch", "Pick your notch", "The notch shows the time, music, calls and notifications. Choose how it sits on the screen."));
@@ -188,16 +192,15 @@ fn step(index: usize, t: &toml::Table) -> gtk::Widget {
             page.append(&card);
         }
         2 => {
-            page.append(&header("palette", "Look and feel", "Surfaces, accent color and how round things are. Settings, Store and Files follow along."));
+            page.append(&header("palette", "Look and feel", "Choose surfaces and corners for Digit apps."));
             let card = ui::card();
             surfaces(&card, "layers", "App surfaces", "", &prefs::get_str(t, "ui_surface", "black"));
-            accent(&card, t);
             corners(&card, "rounded_corner", "Corners", "", "ui_round", prefs::get_f64(t, "ui_round", 1.0));
             choice(&card, "dark_mode", "Notch and dock", "", "surface", &[("black", "Black"), ("graphite", "Graphite"), ("tinted", "Tinted")], &prefs::get_str(t, "surface", "black"));
             page.append(&card);
         }
         3 => {
-            page.append(&header("wallpaper", "Wallpaper and colors", "Colors are generated from your wallpaper. Pick one you love and Digit repaints itself around it."));
+            page.append(&header("wallpaper", "Wallpaper and colors", "Choose a wallpaper and a color scheme. The Wallpaper accent follows your background."));
             let card = ui::card();
             let (row, end) = ui::row(Some("image"), "Wallpaper", &match kit::keybinds::shown("wallpaper") {
                 Some(k) => format!("Opens the wallpaper picker on this screen ({k})"),

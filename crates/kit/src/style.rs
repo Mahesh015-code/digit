@@ -48,8 +48,9 @@ pub struct Ink {
     pub risk: String,
 }
 
-pub const ACCENTS: [(&str, &str); 9] = [
+pub const ACCENTS: [(&str, &str); 10] = [
     ("wallpaper", "From the wallpaper"),
+    ("#eff1f5", "White"),
     ("#ff6b6b", "Coral"),
     ("#ff9f43", "Amber"),
     ("#f7d154", "Sun"),
@@ -444,6 +445,11 @@ progressbar progress {{ background: {accent}; min-height: 4px; border-radius: 4p
 .swatch {{ min-width: 22px; min-height: 22px; padding: 0; border-radius: 999px; border: none; box-shadow: inset 0 0 0 1px alpha(#ffffff, 0.16); transition: box-shadow 160ms ease; }}
 .swatch:checked {{ box-shadow: 0 0 0 2px @d_card, 0 0 0 4px {main}; }}
 .swatch .sym {{ font-size: 15px; color: {main}; }}
+.accent-swatches > flowboxchild {{ padding: 6px; background: transparent; }}
+.accent-swatches button.swatch {{ min-width: 28px; min-height: 28px; padding: 0; }}
+.accent-swatches button.swatch:hover {{ transform: scale(1.08); }}
+.accent-swatches button.swatch:active {{ transform: scale(0.94); }}
+.accent-swatches .swatch .sym {{ font-size: 18px; }}
 .corners {{ padding: 2px 14px 12px 14px; }}
 .corner {{ background: transparent; border: none; box-shadow: none; outline: none; padding: 0; color: {meta}; }}
 .corner .corner-tile {{ background: alpha({main}, 0.04); border-radius: var(--r-ctl); outline: 1px solid alpha({main}, 0.07); outline-offset: -1px; transition: outline-color 160ms ease; }}
@@ -459,6 +465,7 @@ progressbar progress {{ background: {accent}; min-height: 4px; border-radius: 4p
 .surf-line {{ background: alpha({main}, 0.45); border-radius: 3px; }}
 .surf-pill {{ background: {accent}; border-radius: 3px; }}
 {previews}.sw-wallpaper {{ background: alpha({main}, 0.12); }}
+.sw-eff1f5 {{ background: #eff1f5; }}
 .sw-ff6b6b {{ background: #ff6b6b; }}
 .sw-ff9f43 {{ background: #ff9f43; }}
 .sw-f7d154 {{ background: #f7d154; }}
@@ -548,6 +555,14 @@ mod glyph_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn white_accent_uses_dark_text() {
+        let white = ACCENTS.iter().find(|(_, name)| *name == "White").unwrap().0;
+        let (color, ink) = custom_accent(white).unwrap();
+        assert_eq!(color, Rgb::hex("#eff1f5").unwrap());
+        assert_eq!(ink, "#141414");
+    }
 
     #[test]
     fn shell_surfaces_take_the_app_window_colors() {

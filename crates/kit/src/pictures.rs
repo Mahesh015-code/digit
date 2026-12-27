@@ -218,33 +218,6 @@ pub fn compositor(wm: &'static str) -> gtk::DrawingArea {
     })
 }
 
-/// An accent color as it sits in the apps: a selected row, a button and a switch that's on.
-pub fn accent(a: &gtk::DrawingArea, cr: &Cr, w: f64, h: f64, (r, g, b): (f64, f64, f64)) {
-    let ink = a.color();
-    let (ir, ig, ib) = (ink.red() as f64, ink.green() as f64, ink.blue() as f64);
-    let pill = |x: f64, y: f64, pw: f64, ph: f64| rounded(cr, x, y, pw, ph, ph / 2.0);
-    pill(8.0, 9.0, w - 16.0, 10.0);
-    cr.set_source_rgba(r, g, b, 0.28);
-    let _ = cr.fill();
-    pill(12.0, 13.0, w * 0.4, 2.5);
-    cr.set_source_rgba(ir, ig, ib, 0.7);
-    let _ = cr.fill();
-    let y = h - 22.0;
-    pill(8.0, y, w * 0.42, 13.0);
-    cr.set_source_rgb(r, g, b);
-    let _ = cr.fill();
-    let sx = w - 8.0 - 24.0;
-    pill(sx, y, 24.0, 13.0);
-    cr.set_source_rgb(r, g, b);
-    let _ = cr.fill();
-    cr.arc(sx + 24.0 - 6.5, y + 6.5, 4.5, 0.0, TAU);
-    // The knob in what's written on the accent, as on the switches themselves.
-    let hex = format!("#{:02x}{:02x}{:02x}", (r * 255.0).round() as u8, (g * 255.0).round() as u8, (b * 255.0).round() as u8);
-    let (kr, kg, kb) = rgb(crate::style::custom_accent(&hex).map_or("#ffffff", |(_, on)| on));
-    cr.set_source_rgb(kr, kg, kb);
-    let _ = cr.fill();
-}
-
 /// "#rrggbb" as cairo components; a soft violet when it doesn't parse.
 pub fn rgb(hex: &str) -> (f64, f64, f64) {
     let hex = hex.trim_start_matches('#');

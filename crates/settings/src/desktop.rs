@@ -56,57 +56,42 @@ pub(crate) fn save_many(values: &[(&str, toml::Value)]) -> bool {
 
 pub(crate) fn accent(card: &gtk::Box, t: &toml::Table) {
     let current = prefs::get_str(t, "ui_accent", "wallpaper");
-    accent_tiles(card, &current, false, |value| save("ui_accent", toml::Value::String(value.into())));
+    accent_swatches(card, &current, false, |value| save("ui_accent", toml::Value::String(value.into())));
 }
 
-pub(crate) fn accent_tiles(card: &gtk::Box, current: &str, inherit: bool, pick: impl Fn(&str) -> bool + 'static) {
-    // "From the wallpaper" previews the color the wallpaper gives right now.
-    let wall = kit::theme::load().map(|th| th.hex("primary")).filter(|h| h.starts_with('#')).unwrap_or_else(|| "#d0bcff".into());
-    let block = ui::block();
-    let sub = if inherit { "Default keeps your usual accent" } else { "" };
-    let (row, _) = ui::row(Some("colors"), "Accent", sub);
-    block.append(&row);
-    let flow = gtk::FlowBox::new();
-    flow.add_css_class("corners");
-    flow.set_selection_mode(gtk::SelectionMode::None);
-    flow.set_homogeneous(true);
-    flow.set_max_children_per_line(9);
-    flow.set_min_children_per_line(3);
-    flow.set_column_spacing(8);
-    flow.set_row_spacing(8);
-    let mut buttons = Vec::new();
-    let mut selected = None;
+pub(crate) fn accent_swatches(card: &gtk::Box, current: &str, inherit: bool, pick: impl Fn(&str) -> bool + 'static) {
+    let (row, end) = ui::row(Some("colors"), "Accent", if inherit { "Default keeps your usual accent" } else { "" });
     let mut entries = Vec::new();
     if inherit { entries.push(("", "Default")); }
     entries.extend(kit::style::ACCENTS);
-    let base = prefs::get_str(&prefs::read(), "ui_accent", "wallpaper");
+    let flow = gtk::FlowBox::new();
+    flow.add_css_class("accent-swatches");
+    flow.set_selection_mode(gtk::SelectionMode::None);
+    flow.set_homogeneous(true);
+    flow.set_max_children_per_line(entries.len() as u32);
+    flow.set_min_children_per_line(3);
+    flow.set_halign(gtk::Align::End);
+    let mut buttons = Vec::new();
     for &(value, name) in &entries {
-        let color = if value.is_empty() { &base } else { value };
-        let hex = if color == "wallpaper" { wall.clone() } else { color.to_string() };
         let b = gtk::ToggleButton::new();
-        b.add_css_class("corner");
-        let col = gtk::Box::new(gtk::Orientation::Vertical, 6);
-        let area = gtk::DrawingArea::new();
-        area.add_css_class("corner-tile");
-        // Drawn on the app surface (Black, Graphite or Tinted), as the accent would sit on it.
-        area.add_css_class("accent-tile");
-        area.set_overflow(gtk::Overflow::Hidden);
-        area.set_size_request(76, 56);
-        let rgb = kit::pictures::rgb(&hex);
-        area.set_draw_func(move |a, cr, w, h| kit::pictures::accent(a, cr, w as f64, h as f64, rgb));
-        col.append(&area);
-        let label = gtk::Label::new(Some(if value == "wallpaper" { "Wallpaper" } else { name }));
-        label.add_css_class("corner-name");
-        col.append(&label);
-        b.set_child(Some(&col));
+        b.add_css_class("swatch");
+        b.set_halign(gtk::Align::Center);
+        b.set_valign(gtk::Align::Center);
         b.set_tooltip_text(Some(name));
-        if current.eq_ignore_ascii_case(value) { selected = Some(buttons.len()); }
+        b.update_property(&[gtk::accessible::Property::Label(name)]);
+        if matches!(value, "" | "wallpaper") {
+            b.add_css_class("sw-wallpaper");
+            b.set_child(Some(&ui::sym(if value.is_empty() { "undo" } else { "wallpaper" })));
+        } else {
+            b.add_css_class(&format!("sw-{}", value.trim_start_matches('#')));
+        }
         flow.insert(&b, -1);
         buttons.push(b);
     }
+    let selected = entries.iter().position(|(value, _)| current.eq_ignore_ascii_case(value));
     ui::select_buttons(&buttons, selected, move |i| pick(entries[i].0));
-    block.append(&flow);
-    card.append(&block);
+    end.append(&flow);
+    card.append(&row);
 }
 
 /// One row state for all controls owned by a reduction master.

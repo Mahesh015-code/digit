@@ -89,7 +89,7 @@ fn settings_controls_and_dialogs() {
     crate::modes::refresh(&modes);
     assert!(name.is_ancestor(&modes), "renaming must not rebuild the open card");
     let sky = widgets(&modes).into_iter().filter_map(|w| w.downcast::<gtk::ToggleButton>().ok())
-        .find(|b| b.has_css_class("corner") && b.tooltip_text().as_deref() == Some("Sky")).unwrap();
+        .find(|b| b.has_css_class("swatch") && b.tooltip_text().as_deref() == Some("Sky")).unwrap();
     sky.set_active(true);
     assert_eq!(read().find("Deep work").unwrap().accent.as_deref(), Some("#4fb3ff"));
     assert_eq!(prefs::read().get("ui_accent"), None, "a mode's accent leaves the usual one alone");
@@ -236,6 +236,30 @@ fn settings_controls_and_dialogs() {
         }
         assert_eq!(height, below - crate::tiles::GAP);
     }
+    // Accent swatches wrap as a group and never stretch into pills.
+    let css = gtk::CssProvider::new();
+    css.load_from_string(&kit::style::css());
+    let display = gtk::gdk::Display::default().unwrap();
+    gtk::style_context_add_provider_for_display(&display, &css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+    let colors = ui::card();
+    desktop::accent_swatches(&colors, "wallpaper", false, |_| false);
+    let dots: Vec<_> = widgets(&colors).into_iter().filter_map(|w| w.downcast::<gtk::ToggleButton>().ok()).collect();
+    assert_eq!(dots.len(), kit::style::ACCENTS.len());
+    for width in [1038, 400] {
+        let height = colors.measure(gtk::Orientation::Vertical, width).1;
+        colors.size_allocate(&gtk::Allocation::new(0, 0, width, height), -1);
+        let bounds: Vec<_> = dots.iter().map(|d| d.compute_bounds(&colors).unwrap()).collect();
+        for b in &bounds {
+            assert_eq!(b.width(), b.height(), "round at {width}: {b:?}");
+            assert!(b.width() >= 22. && b.width() <= 32.);
+            assert!(b.y() >= 0. && b.y() + b.height() <= height as f32);
+        }
+        assert_eq!(bounds[0].y() == bounds.last().unwrap().y(), width == 1038);
+    }
+    dots[1].set_active(true);
+    assert!(dots[0].is_active() && !dots[1].is_active());
+    gtk::style_context_remove_provider_for_display(&display, &css);
+
     // Sliders line up under each other, and only give up length once the words have no more to.
     let sliders: Vec<_> = ["", "Short", "Words enough that they need a line of their own to be read, and then some more of it"].into_iter().map(|sub| {
         let (row, end) = ui::row(Some("info"), "Name", sub);
