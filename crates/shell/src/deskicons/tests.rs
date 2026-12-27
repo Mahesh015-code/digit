@@ -1116,7 +1116,9 @@ fn invalid_utf8_filenames_have_distinct_persistence_keys() {
 fn desktop_icons_default_on_with_explicit_off_switch() {
     let default: crate::config::Config = toml::from_str("").unwrap();
     assert!(crate::config::Prefs::from(&default).desktop_icons);
-    let disabled: crate::config::Config = toml::from_str("desktop_icons = false").unwrap();
+    assert!(crate::config::Prefs::from(&default).desktop_folder_preview);
+    let disabled: crate::config::Config = toml::from_str("desktop_icons = false\ndesktop_folder_preview = false").unwrap();
+    assert!(!crate::config::Prefs::from(&disabled).desktop_folder_preview);
     assert!(!crate::config::Prefs::from(&disabled).desktop_icons);
 }
 #[test]
@@ -1231,4 +1233,52 @@ fn the_desktop_takes_the_keyboard_back_after_quick_look_unless_something_else_to
     assert!(!reclaims_after_look(Some(11)), "a newer card took its place");
     assert!(reclaims_after_look(None), "Files was killed");
     assert!(reclaims_after_look(Some(1)));
+}
+
+#[test]
+fn folder_preview_fits_beside_the_icon_and_clamps_at_screen_edges() {
+    let place = |x, y| preview::beside(Rect { x, y, w: 112.0, h: 116.0 }, (368.0, 286.0), (1280, 720));
+    assert_eq!(place(0.0, 0.0), (120, 0));
+    assert_eq!(place(1168.0, 604.0), (792, 434));
+    assert_eq!(place(200.0, 300.0), (320, 215));
+}
+
+#[test]
+fn folder_preview_counts_visible_overflow_and_keeps_folders_first() {
+    let dir = temp();
+    std::fs::create_dir(&dir).unwrap();
+    let read = || preview::contents(&dir, &gio::Cancellable::new()).unwrap();
+    std::fs::write(dir.join(".hidden"), "").unwrap();
+    assert!(read().0.is_empty());
+    for n in (0..12).rev() {
+        std::fs::write(dir.join(format!("{n:02}")), "").unwrap();
+    }
+    assert_eq!(read().1, 0);
+    std::fs::create_dir(dir.join("z")).unwrap();
+    std::fs::create_dir(dir.join("Alpha")).unwrap();
+    let (files, more) = read();
+    assert_eq!(more, 2);
+    assert_eq!(files.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(),
+        ["Alpha", "z", "00", "01", "02", "03", "04", "05", "06", "07", "08", "09"]);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn desktop_import_records_only_actual_moves_for_undo() {
+    let dir = temp();
+    let folder = dir.join("folder");
+    std::fs::create_dir_all(&folder).unwrap();
+    let original = folder.join("note");
+    std::fs::write(&original, "hello").unwrap();
+    let transfer = |src: &Path, dest: PathBuf, copy| {
+        transfer_import(ImportPlan { uri: gio::File::for_path(src).uri().to_string(), dest, cut: false }, copy).unwrap()
+    };
+    assert!(transfer(&original, dir.join("copy"), true).is_none());
+    assert!(transfer(&original, original.clone(), false).is_none());
+    let moved = transfer(&original, dir.join("note"), false).unwrap();
+    assert_eq!(moved.path, original);
+    assert!(!original.exists());
+    put_back(&gio::File::for_path(moved.now.unwrap()), &moved.path).unwrap();
+    assert_eq!(std::fs::read(&original).unwrap(), b"hello");
+    std::fs::remove_dir_all(dir).unwrap();
 }

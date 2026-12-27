@@ -114,6 +114,7 @@ pub(super) fn menu_entries(on_icon: bool, selected: usize, undo: bool, untrusted
 }
 /// `widget`: the desktop widget clicked on, whose settings head the menu.
 pub(super) fn menu(d: &Rc<RefCell<Desktop>>, on_icon: bool, x: f64, y: f64, widget: Option<&'static str>) {
+    preview::close(d);
     // Only what the desktop had before the menu comes back to it: a right click on a widget's
     // own surface leaves the keyboard with the window that had it.
     let had_keyboard = d.try_borrow().is_ok_and(|d| d.keyboard);

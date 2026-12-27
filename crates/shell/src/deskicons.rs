@@ -25,6 +25,7 @@ mod grid;
 mod import;
 mod menu;
 mod ops;
+mod preview;
 mod rename;
 mod render;
 mod state;
@@ -60,11 +61,15 @@ fn name_key(name: &std::ffi::OsStr) -> String {
 }
 fn scan(path: &Path) -> Result<Vec<FileData>, String> {
     std::fs::create_dir_all(path).map_err(|e| e.to_string())?;
-    let folder = gio::File::for_path(path);
-    let files = folder.enumerate_children("standard::name,standard::display-name,standard::is-hidden,standard::type,standard::icon,unix::device,unix::inode,time::created,time::created-usec", gio::FileQueryInfoFlags::NONE, gio::Cancellable::NONE).map_err(|e| e.to_string())?;
     let mut out = Vec::new();
-    for info in files {
-        let info = info.map_err(|e| e.to_string())?;
+    visit_files(path, gio::Cancellable::NONE, |file| out.push(file))?;
+    out.sort_by_cached_key(|f| (f.label.to_lowercase(), f.name.clone()));
+    Ok(out)
+}
+fn visit_files(path: &Path, cancel: Option<&gio::Cancellable>, mut visit: impl FnMut(FileData)) -> Result<(), String> {
+    let folder = gio::File::for_path(path);
+    let files = folder.enumerate_children("standard::name,standard::display-name,standard::is-hidden,standard::type,standard::icon,unix::device,unix::inode,time::created,time::created-usec", gio::FileQueryInfoFlags::NONE, cancel).map_err(|e| e.to_string())?;
+    while let Some(info) = files.next_file(cancel).map_err(|e| e.to_string())? {
         if info.is_hidden() || info.name().as_os_str().as_encoded_bytes().starts_with(b".") {
             continue;
         }
@@ -74,7 +79,7 @@ fn scan(path: &Path) -> Result<Vec<FileData>, String> {
         let app = trusted
             .then(|| gio_unix::DesktopAppInfo::from_filename(&file))
             .flatten();
-        out.push(FileData {
+        visit(FileData {
             name: name_key(info.name().as_os_str()),
             path: file,
             label: app
@@ -93,8 +98,7 @@ fn scan(path: &Path) -> Result<Vec<FileData>, String> {
             trusted,
         });
     }
-    out.sort_by_cached_key(|f| (f.label.to_lowercase(), f.name.clone()));
-    Ok(out)
+    Ok(())
 }
 struct Item {
     data: FileData,
@@ -401,6 +405,7 @@ struct Desktop {
     pointer_down: bool,
     /// Where the pointer is while it's over this desktop.
     hover: Option<(f64, f64)>,
+    preview: preview::State,
     last_click: Option<ClickRecord>,
     retiring: Option<gtk::Window>,
     theme: Option<(gtk::IconTheme, glib::SignalHandlerId)>,
@@ -754,6 +759,7 @@ fn destroy_surface(d: &Rc<RefCell<Desktop>>) {
             state.theme.take(),
         )
     };
+    preview::close(d);
     cancel_drag(d);
     close_rename(d, None);
     if let Some((theme, handler)) = theme {
@@ -808,6 +814,9 @@ pub fn apply(app: &Rc<App>) {
     }
     let mut keep = Vec::new();
     for d in current {
+        if !app.prefs.borrow().desktop_folder_preview {
+            preview::close(&d);
+        }
         let (old_monitor, output, geometry, paint) = {
             let d = d.borrow();
             (
@@ -994,6 +1003,7 @@ fn create_surface(
         acquiring: false,
         pointer_down: false,
         hover: None,
+        preview: preview::State::default(),
         last_click: None,
         retiring: None,
         scanned: false,
@@ -1576,6 +1586,7 @@ async fn materialize(d: Rc<RefCell<Desktop>>, files: Vec<FileData>) {
         }
     };
     drop(previous);
+    preview::validate(&d);
     save(&d);
     animate(&d);
     let rename_ready = {
@@ -1744,6 +1755,7 @@ fn controllers(d: &Rc<RefCell<Desktop>>, paint: &Paint) {
     let weak = Rc::downgrade(d);
     click.connect_pressed(move |g, n, x, y| {
         let Some(d) = weak.upgrade() else { return };
+        preview::close(&d);
         let button = g.current_button();
         if button != 1 && button != 3 {
             return;
@@ -1830,11 +1842,15 @@ fn controllers(d: &Rc<RefCell<Desktop>>, paint: &Paint) {
     let motion = gtk::EventControllerMotion::new();
     motion.set_propagation_phase(gtk::PropagationPhase::Capture);
     let weak = Rc::downgrade(d);
+    motion.connect_enter(move |controller, x, y| {
+        if let Some(d) = weak.upgrade() {
+            preview::motion(&d, Some((x, y)), controller.current_event_state());
+        }
+    });
+    let weak = Rc::downgrade(d);
     motion.connect_motion(move |controller, x, y| {
         let Some(d) = weak.upgrade() else { return };
-        if let Ok(mut state) = d.try_borrow_mut() {
-            state.hover = Some((x, y));
-        }
+        preview::motion(&d, Some((x, y)), controller.current_event_state());
         if !controller
             .current_event_state()
             .contains(gdk::ModifierType::BUTTON1_MASK)
@@ -1853,10 +1869,8 @@ fn controllers(d: &Rc<RefCell<Desktop>>, paint: &Paint) {
     });
     let weak = Rc::downgrade(d);
     motion.connect_leave(move |_| {
-        if let Some(d) = weak.upgrade()
-            && let Ok(mut state) = d.try_borrow_mut()
-        {
-            state.hover = None;
+        if let Some(d) = weak.upgrade() {
+            preview::motion(&d, None, gdk::ModifierType::empty());
         }
     });
     paint.add_controller(motion);
@@ -2081,9 +2095,9 @@ fn controllers(d: &Rc<RefCell<Desktop>>, paint: &Paint) {
     );
     let weak = Rc::downgrade(d);
     target.connect_enter(move |target, x, y| {
-        if let Some(d) = weak.upgrade()
-            && let Some(source) = own_source(target)
-        {
+        let Some(d) = weak.upgrade() else { return gdk::DragAction::empty() };
+        preview::external_drag(&d);
+        if let Some(source) = own_source(target) {
             cross_motion(&d, &source, x, y);
             aim(&d, Some((x, y)));
             return gdk::DragAction::MOVE;
@@ -2111,6 +2125,7 @@ fn controllers(d: &Rc<RefCell<Desktop>>, paint: &Paint) {
     let weak = Rc::downgrade(d);
     target.connect_leave(move |_| {
         if let Some(d) = weak.upgrade() {
+            d.borrow_mut().preview.dropping = false;
             aim(&d, None);
             leave_desktop(&d);
         }
@@ -2124,6 +2139,7 @@ fn controllers(d: &Rc<RefCell<Desktop>>, paint: &Paint) {
             return false;
         };
         let folder = folder_at(&d, x, y);
+        d.borrow_mut().preview.dropping = false;
         aim(&d, None);
         if let Some(source) = own_source(target) {
             match folder {
@@ -2180,6 +2196,7 @@ fn controllers(d: &Rc<RefCell<Desktop>>, paint: &Paint) {
                 paste(&d, at);
             }
             gdk::Key::Escape => {
+                preview::close(&d);
                 cancel_drag(&d);
                 {
                     let mut state = d.borrow_mut();
@@ -2221,6 +2238,7 @@ fn controllers(d: &Rc<RefCell<Desktop>>, paint: &Paint) {
         last.set(now);
         state.select(BTreeSet::new());
         drop(state);
+        preview::close(&d);
         animate(&d);
         glib::Propagation::Stop
     });

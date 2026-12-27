@@ -180,13 +180,25 @@ pub(super) fn import_drop(d: &Rc<RefCell<Desktop>>, uris: Vec<String>, pointer: 
         while WRITING.get() {
             glib::timeout_future(Duration::from_millis(1)).await;
         }
-        let results = gio::spawn_blocking(move || {
-            plans
+        let transfer = gio::spawn_blocking(move || {
+            let mut moved = Vec::new();
+            let results = plans
                 .into_iter()
-                .map(|plan| import(&gio::File::for_uri(&plan.uri), &plan.dest, copy, plan.cut))
-                .collect::<Vec<_>>()
+                .map(|plan| transfer_import(plan, copy).map(|entry| moved.extend(entry)))
+                .collect::<Vec<_>>();
+            (results, moved)
         })
         .await;
+        let results = transfer.map(|(results, moved)| {
+            if !moved.is_empty() {
+                remember(moved);
+                if !d.borrow().closed && !cut {
+                    focus_selection(&d);
+                    acquire_after_release(&d);
+                }
+            }
+            results
+        });
         {
             let mut state = d.borrow_mut();
             for (n, (key, pos, old)) in previous.into_iter().enumerate() {
@@ -212,6 +224,15 @@ pub(super) fn import_drop(d: &Rc<RefCell<Desktop>>, uris: Vec<String>, pointer: 
         refresh(&d);
         done(complete && imports_succeeded(&results));
     });
+}
+
+pub(super) fn transfer_import(plan: ImportPlan, copy: bool) -> Result<Option<Gone>, String> {
+    let file = gio::File::for_uri(&plan.uri);
+    import(&file, &plan.dest, copy, plan.cut)?;
+    // A drop across devices leaves the original in place, even for a dangling link.
+    Ok(file.path().filter(|p| !copy && *p != plan.dest
+        && p.symlink_metadata().is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound))
+        .map(|path| Gone { path, now: Some(plan.dest), position: None, output: None }))
 }
 
 /// Moves files into `folder`, a copy when it's on another drive, as on the desktop itself. One
@@ -258,11 +279,16 @@ pub(super) fn move_into(d: &Rc<RefCell<Desktop>>, uris: Vec<String>, icons: Vec<
             app.request(crate::app::Peek::Note { text: format!("Couldn't move everything into {name}") });
         }
         shared.borrow_mut().moved_out.retain(|n| !left.contains(n));
+        let external_move = own.is_empty() && !moved.is_empty();
         remember(moved.into_iter().map(|(path, now)| {
             let (position, output) = own.iter().find(|(_, p)| *p == path).and_then(|(n, _)| seats.get(n).cloned()).unwrap_or_default();
             Gone { path, now: Some(now), position, output }
         }).collect());
         if let Some(d) = weak.upgrade() {
+            if external_move && !d.borrow().closed {
+                focus_selection(&d);
+                acquire_after_release(&d);
+            }
             refresh(&d);
         }
     });

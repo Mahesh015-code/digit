@@ -60,6 +60,7 @@ pub(super) fn rename_error(d: &Rc<RefCell<Desktop>>, entry: &gtk::Entry, error: 
 }
 
 pub(super) fn rename(d: &Rc<RefCell<Desktop>>) {
+    preview::close(d);
     release_keyboard();
     // F2 can arrive on another selected output. The editor follows the item.
     let owner = {
