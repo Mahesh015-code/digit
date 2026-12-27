@@ -1,0 +1,58 @@
+name: Bug report
+description: Report a problem while using Digit.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For setup or login problems, use the installation form. For security concerns, follow [SECURITY.md](https://github.com/altugcetin/digit/blob/main/SECURITY.md).
+  - type: dropdown
+    id: component
+    attributes:
+      label: Affected area
+      options:
+        - Shell or desktop
+        - Settings
+        - Files
+        - Store
+        - Screenshots or recording
+        - Lock screen
+        - Other or unsure
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: What happened?
+      description: What did you expect instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we reproduce it?
+      description: If it happens occasionally, describe what you were doing when it happened.
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: Installation method
+      options: [AUR, COPR, From source, Other or unsure]
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: System information
+      description: |
+        Paste the output of `digit doctor` or use Settings → About → Copy diagnostics. Review it before sharing.
+        If unavailable, list your distribution, Digit version, compositor and version. For display issues, include GPU, resolution and scale.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Screenshots or relevant log lines
+      description: This report is public. Remove personal information, tokens and private window contents first.

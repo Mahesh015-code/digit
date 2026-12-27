@@ -165,4 +165,8 @@ To add your own compositor rules, edit `~/.config/digit/hyprland/user.lua` or
 
 [Modes](https://digit.rocks/customize/#modes) &emsp; [Hooks](https://digit.rocks/customize/#hooks) &emsp; [Command line](https://digit.rocks/customize/#cli) &emsp; [Security](docs/security.md)
 
+## Contributing
+
+[Report a bug or suggest a feature](https://github.com/altugcetin/digit/issues/new/choose) · [Contribution guide](CONTRIBUTING.md) · [Security guidelines](SECURITY.md)
+
 Digit is [MIT licensed](LICENSE). Fonts and third-party components retain their own licenses.
