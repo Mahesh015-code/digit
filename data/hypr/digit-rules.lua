@@ -6,3 +6,4 @@ hl.layer_rule({ name = "digit-no-anim", match = { namespace = "^(digit|digit-wal
 -- Windows left out of screen sharing carry this tag: from the menu bar, its shortcut or
 -- Settings > Window rules.
 hl.window_rule({ name = "digit-hidden", match = { tag = "digit-hidden" }, no_screen_share = true })
+hl.window_rule({ name = "digit-kitty-no-maximize", match = { class = "^kitty$" }, suppress_event = "maximize" })
