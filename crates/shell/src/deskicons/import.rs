@@ -214,6 +214,60 @@ pub(super) fn import_drop(d: &Rc<RefCell<Desktop>>, uris: Vec<String>, pointer: 
     });
 }
 
+/// Moves files into `folder`, a copy when it's on another drive, as on the desktop itself. One
+/// whose name is taken gets the next number. Returns what moved, from where to where, and what went wrong.
+pub(super) fn move_files(mut uris: Vec<String>, folder: &Path) -> (Vec<(PathBuf, PathBuf)>, Vec<String>) {
+    let own = gio::File::for_path(folder);
+    uris.retain(|uri| !gio::File::for_uri(uri).equal(&own));
+    let (mut moved, mut errors) = (Vec::new(), Vec::new());
+    for plan in plan_imports(uris, folder, BTreeSet::new(), false, false) {
+        let file = gio::File::for_uri(&plan.uri);
+        match import(&file, &plan.dest, false, false) {
+            // Still there, it was copied to another drive.
+            Ok(()) => moved.extend(file.path().filter(|p| p.symlink_metadata().is_err()).map(|p| (p, plan.dest))),
+            Err(e) => errors.push(e),
+        }
+    }
+    (moved, errors)
+}
+
+/// Files dropped on a folder on the desktop go into it. `icons`: those of them that are the
+/// desktop's own, by name, hidden until they're gone.
+pub(super) fn move_into(d: &Rc<RefCell<Desktop>>, uris: Vec<String>, icons: Vec<(String, PathBuf)>, folder: PathBuf) {
+    let (weak, shared, app) = {
+        let state = d.borrow();
+        (Rc::downgrade(d), state.shared.clone(), state.app.clone())
+    };
+    let seats: BTreeMap<String, _> = icons.iter().map(|(name, _)| (name.clone(), seat(d, name))).collect();
+    glib::spawn_future_local(async move {
+        let name = folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let kept: Vec<String> = icons.iter().map(|(name, _)| name.clone()).collect();
+        let own = icons.clone();
+        let (moved, errors, left) = gio::spawn_blocking(move || {
+            let (moved, errors) = move_files(uris, &folder);
+            // Still here: it failed, or was copied to another drive.
+            let left = icons.into_iter().filter(|(_, path)| path.symlink_metadata().is_ok()).map(|(name, _)| name).collect();
+            (moved, errors, left)
+        })
+        .await
+        .unwrap_or_else(|_| (Vec::new(), vec!["Move worker failed".into()], kept));
+        for e in &errors {
+            eprintln!("digit: desktop move into a folder: {e}");
+        }
+        if !errors.is_empty() && let Some(app) = app.upgrade() {
+            app.request(crate::app::Peek::Note { text: format!("Couldn't move everything into {name}") });
+        }
+        shared.borrow_mut().moved_out.retain(|n| !left.contains(n));
+        remember(moved.into_iter().map(|(path, now)| {
+            let (position, output) = own.iter().find(|(_, p)| *p == path).and_then(|(n, _)| seats.get(n).cloned()).unwrap_or_default();
+            Gone { path, now: Some(now), position, output }
+        }).collect());
+        if let Some(d) = weak.upgrade() {
+            refresh(&d);
+        }
+    });
+}
+
 pub(super) fn imports_succeeded<E>(results: &Result<Vec<Result<(), String>>, E>) -> bool {
     matches!(results, Ok(items) if items.iter().all(Result::is_ok))
 }

@@ -303,6 +303,7 @@ pub(super) fn clear_drag_surfaces(d: &Rc<RefCell<Desktop>>) {
         };
         drop(incoming);
         paint.queue_draw();
+        aim(&surface, None);
     }
 }
 pub(super) fn finish_cross_drag(target: &Rc<RefCell<Desktop>>, source: &Rc<RefCell<Desktop>>, x: f64, y: f64) {
@@ -539,12 +540,81 @@ pub(super) fn drag_event(d: &Rc<RefCell<Desktop>>, system: &gdk::Drag, event: Dr
 
 /// Ends a drag the compositor never carried, let go at `x, y` on this desktop, as a move there.
 pub(super) fn drop_here(d: &Rc<RefCell<Desktop>>, x: f64, y: f64) {
-    finish_drag(d, x, y);
+    land(d, x, y);
     let drag = d.borrow_mut().drag.take();
     // GTK objects finalize unborrowed.
     drop(drag);
     clear_drag_surfaces(d);
     animate(d);
+}
+
+/// The folder a drop at (`x`, `y`) goes into: the topmost icon there, when that's one. The
+/// icons being dragged are under the pointer too, and don't count.
+pub(super) fn topmost_folder<'a>(items: impl DoubleEndedIterator<Item = (&'a str, bool, Rect)>, dragged: &BTreeSet<String>, x: f64, y: f64) -> Option<&'a str> {
+    items.rev().find(|(name, _, rect)| !dragged.contains(*name) && rect.contains(x, y)).filter(|(_, directory, _)| *directory).map(|(name, ..)| name)
+}
+
+fn folder_name(state: &Desktop, x: f64, y: f64) -> Option<String> {
+    let now = glib::monotonic_time();
+    let dragged = state.shared.borrow().drag_names.clone();
+    let items = state.items.iter().filter(|i| state.visible(i)).map(|i| (i.data.name.as_str(), i.data.directory, i.rect(now)));
+    topmost_folder(items, &dragged, x, y).map(str::to_string)
+}
+
+pub(super) fn folder_at(d: &Rc<RefCell<Desktop>>, x: f64, y: f64) -> Option<PathBuf> {
+    let state = d.borrow();
+    let name = folder_name(&state, x, y)?;
+    state.items.iter().find(|i| i.data.name == name).map(|i| i.data.path.clone())
+}
+
+/// Lights the folder that files held at `at` would go into, and no other.
+pub(super) fn aim(d: &Rc<RefCell<Desktop>>, at: Option<(f64, f64)>) {
+    let changed = {
+        let Ok(mut state) = d.try_borrow_mut() else { return };
+        let name = at.and_then(|(x, y)| folder_name(&state, x, y));
+        let now = glib::monotonic_time();
+        let mut changed = false;
+        for i in &mut state.items {
+            let to = f64::from(name.as_ref() == Some(&i.data.name));
+            if i.over.target() != to {
+                i.over.go(to, now, 160, motion::STANDARD);
+                changed = true;
+            }
+        }
+        changed
+    };
+    if changed {
+        animate(d);
+    }
+}
+
+/// Ends `source`'s drag over a folder on `target`: what was dragged moves in there.
+pub(super) fn drop_into(target: &Rc<RefCell<Desktop>>, source: &Rc<RefCell<Desktop>>, folder: PathBuf) {
+    let files = {
+        let mut state = source.borrow_mut();
+        let Some(drag) = state.drag.as_mut() else { return };
+        if drag.end == DragEnd::Local {
+            return;
+        }
+        drag.end.event(DragEvent::LocalDrop);
+        let names: BTreeSet<String> = drag.movement.origins.keys().cloned().collect();
+        // Out of sight right away; the ones that don't make it come back.
+        state.shared.borrow_mut().moved_out.extend(names.iter().cloned());
+        state.items.iter().filter(|i| names.contains(&i.data.name)).map(|i| (i.data.name.clone(), i.data.path.clone())).collect::<Vec<_>>()
+    };
+    source.borrow_mut().pointer_down = false;
+    target.borrow_mut().pointer_down = false;
+    clear_drag_surfaces(source);
+    let uris = files.iter().map(|(_, path)| gio::File::for_path(path).uri().to_string()).collect();
+    move_into(target, uris, files, folder);
+}
+
+/// Lets go of `d`'s own icons on it: into the folder there, or to that spot.
+pub(super) fn land(d: &Rc<RefCell<Desktop>>, x: f64, y: f64) {
+    match folder_at(d, x, y) {
+        Some(folder) => drop_into(d, d, folder),
+        None => finish_drag(d, x, y),
+    }
 }
 
 pub(super) fn finish_drag(d: &Rc<RefCell<Desktop>>, x: f64, y: f64) {

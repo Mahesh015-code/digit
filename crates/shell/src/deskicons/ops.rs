@@ -1,18 +1,40 @@
-//! Trash and undo, copy and paste, and selecting everything.
+//! Trash, undo of it and of moves into folders, copy and paste, and selecting everything.
 
 use super::*;
 
-/// Something the trash took from the desktop, and where it sat.
+/// Something that left the desktop, or went into a folder on it, and where it sat.
 #[derive(Clone)]
-pub(super) struct Trashed {
+pub(super) struct Gone {
     pub(super) path: PathBuf,
+    /// Where it went; the trash when None.
+    pub(super) now: Option<PathBuf>,
     pub(super) position: Option<FreePos>,
+    pub(super) output: Option<String>,
+}
+
+/// Where the icon called `name` sits, and on which screen.
+pub(super) fn seat(d: &Rc<RefCell<Desktop>>, name: &str) -> (Option<FreePos>, Option<String>) {
+    let shared = d.borrow().shared.clone();
+    let shared = shared.borrow();
+    (shared.saved.get(name).copied(), shared.outputs.get(name).cloned())
+}
+
+pub(super) fn remember(gone: Vec<Gone>) {
+    if gone.is_empty() {
+        return;
+    }
+    UNDO.with(|u| {
+        let mut undo = u.borrow_mut();
+        undo.push(gone);
+        let extra = undo.len().saturating_sub(UNDO_DEPTH);
+        undo.drain(..extra);
+    });
 }
 
 pub(super) const UNDO_DEPTH: usize = 20;
 
 thread_local! {
-    pub(super) static UNDO: RefCell<Vec<Vec<Trashed>>> = const { RefCell::new(Vec::new()) };
+    pub(super) static UNDO: RefCell<Vec<Vec<Gone>>> = const { RefCell::new(Vec::new()) };
 }
 
 pub(super) fn can_undo() -> bool {
@@ -33,16 +55,13 @@ pub(super) fn trash(d: &Rc<RefCell<Desktop>>, paths: Vec<PathBuf>) {
         }).collect()
     };
     let app = d.borrow().app.clone();
-    let entries: Vec<Trashed> = {
-        let state = d.borrow();
-        paths
-            .into_iter()
-            .map(|path| {
-                let position = path.file_name().and_then(|n| state.saved.get(&name_key(n)).copied());
-                Trashed { path, position }
-            })
-            .collect()
-    };
+    let entries: Vec<Gone> = paths
+        .into_iter()
+        .map(|path| {
+            let (position, output) = path.file_name().map_or((None, None), |n| seat(d, &name_key(n)));
+            Gone { path, now: None, position, output }
+        })
+        .collect();
     let desktop = Rc::downgrade(d);
     glib::spawn_future_local(async move {
         let mut gone = Vec::new();
@@ -81,14 +100,7 @@ pub(super) fn trash(d: &Rc<RefCell<Desktop>>, paths: Vec<PathBuf>) {
                 Err(e) => eprintln!("digit: desktop trash: {e}"),
             }
         }
-        if !gone.is_empty() {
-            UNDO.with(|u| {
-                let mut undo = u.borrow_mut();
-                undo.push(gone);
-                let extra = undo.len().saturating_sub(UNDO_DEPTH);
-                undo.drain(..extra);
-            });
-        }
+        remember(gone);
     });
 }
 
@@ -109,6 +121,11 @@ pub(super) fn restore_from_trash(original: &Path) -> Result<PathBuf, String> {
         }
     }
     let (_, file) = found.ok_or("It's no longer in the trash")?;
+    put_back(&file, original)
+}
+
+/// Moves `file` back to `original`, or beside it if something took that name since.
+pub(super) fn put_back(file: &gio::File, original: &Path) -> Result<PathBuf, String> {
     let name = original.file_name().ok_or("Missing file name")?;
     let directory = file.query_file_type(gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS, gio::Cancellable::NONE) == gio::FileType::Directory;
     let free = collision_name(name, directory, |candidate| original.with_file_name(candidate).symlink_metadata().is_ok());
@@ -117,16 +134,18 @@ pub(super) fn restore_from_trash(original: &Path) -> Result<PathBuf, String> {
     Ok(dest)
 }
 
-/// Ctrl+Z: what went to the trash last comes back to the place it had.
-pub(super) fn undo_trash(d: &Rc<RefCell<Desktop>>) {
+/// Ctrl+Z: what went to the trash or into a folder last comes back to the place it had.
+pub(super) fn undo(d: &Rc<RefCell<Desktop>>) {
     let Some(entries) = UNDO.with(|u| u.borrow_mut().pop()) else { return };
     {
         let mut state = d.borrow_mut();
         for entry in &entries {
             if let (Some(name), Some(pos)) = (entry.path.file_name().map(name_key), entry.position) {
-                state.saved.insert(name.clone(), pos);
-                state.positions.insert(name.clone(), pos);
-                let output = state.output.clone();
+                let output = entry.output.clone().unwrap_or_else(|| state.output.clone());
+                if output == state.output {
+                    state.saved.insert(name.clone(), pos);
+                    state.positions.insert(name.clone(), pos);
+                }
                 let mut shared = state.shared.borrow_mut();
                 shared.saved.insert(name.clone(), pos);
                 shared.outputs.insert(name, output);
@@ -136,8 +155,12 @@ pub(super) fn undo_trash(d: &Rc<RefCell<Desktop>>) {
     save(d);
     let weak = Rc::downgrade(d);
     glib::spawn_future_local(async move {
-        let paths: Vec<PathBuf> = entries.into_iter().map(|e| e.path).collect();
-        let results = gio::spawn_blocking(move || paths.iter().map(|p| restore_from_trash(p)).collect::<Vec<_>>()).await;
+        let results = gio::spawn_blocking(move || {
+            entries.iter().map(|e| match &e.now {
+                Some(now) => put_back(&gio::File::for_path(now), &e.path),
+                None => restore_from_trash(&e.path),
+            }).collect::<Vec<_>>()
+        }).await;
         let Some(d) = weak.upgrade() else { return };
         for error in results.into_iter().flatten().filter_map(Result::err) {
             let app = d.borrow().app.upgrade();

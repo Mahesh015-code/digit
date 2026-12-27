@@ -136,7 +136,7 @@ pub(super) fn draw_desktop(d: &Rc<RefCell<Desktop>>, s: &gtk::Snapshot) {
                 icon: i.icon.clone(),
                 label: i.label.clone(),
                 rect: i.rect(now),
-                selected: i.selected.value(now),
+                selected: i.selected.value(now).max(i.over.value(now)),
                 editing: state.renaming.as_ref() == Some(&i.data.name),
                 appear: i.appear.value(now),
             })

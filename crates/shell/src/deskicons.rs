@@ -103,6 +103,8 @@ struct Item {
     x: Tween,
     y: Tween,
     selected: Tween,
+    /// Lit while files are held over it, a folder they'd go into.
+    over: Tween,
     /// How far in it has come, 0 to 1: a file that turns up on the desktop grows in.
     appear: Tween,
 }
@@ -1228,7 +1230,7 @@ fn animate_surface(d: &Rc<RefCell<Desktop>>) {
             let busy = !d.closed
                 && d.items
                     .iter()
-                    .any(|i| !i.x.settled(now) || !i.y.settled(now) || !i.selected.settled(now) || !i.appear.settled(now));
+                    .any(|i| !i.x.settled(now) || !i.y.settled(now) || !i.selected.settled(now) || !i.over.settled(now) || !i.appear.settled(now));
             if !busy {
                 d.ticking = false;
             }
@@ -1477,6 +1479,7 @@ async fn materialize(d: Rc<RefCell<Desktop>>, files: Vec<FileData>) {
             x: Tween::still(0.0),
             y: Tween::still(0.0),
             selected: Tween::still(0.0),
+            over: Tween::still(0.0),
             appear: Tween::still(1.0),
         });
         if n % 24 == 23 {
@@ -2047,7 +2050,7 @@ fn controllers(d: &Rc<RefCell<Desktop>>, paint: &Paint) {
                     })
                 };
                 if let Some((x, y)) = refused {
-                    finish_drag(&d, x, y);
+                    land(&d, x, y);
                 }
                 drag_event(&d, system, DragEvent::Cancel);
             }
@@ -2082,6 +2085,7 @@ fn controllers(d: &Rc<RefCell<Desktop>>, paint: &Paint) {
             && let Some(source) = own_source(target)
         {
             cross_motion(&d, &source, x, y);
+            aim(&d, Some((x, y)));
             return gdk::DragAction::MOVE;
         }
         gdk::DragAction::COPY
@@ -2091,8 +2095,12 @@ fn controllers(d: &Rc<RefCell<Desktop>>, paint: &Paint) {
         let Some(d) = weak.upgrade() else {
             return gdk::DragAction::empty();
         };
-        if let Some(source) = own_source(target) {
-            cross_motion(&d, &source, x, y);
+        let own = own_source(target);
+        if let Some(source) = &own {
+            cross_motion(&d, source, x, y);
+        }
+        aim(&d, Some((x, y)));
+        if own.is_some() {
             gdk::DragAction::MOVE
         } else {
             // We own the transfer; reporting COPY prevents source-side deletion on failure
@@ -2103,6 +2111,7 @@ fn controllers(d: &Rc<RefCell<Desktop>>, paint: &Paint) {
     let weak = Rc::downgrade(d);
     target.connect_leave(move |_| {
         if let Some(d) = weak.upgrade() {
+            aim(&d, None);
             leave_desktop(&d);
         }
     });
@@ -2114,13 +2123,22 @@ fn controllers(d: &Rc<RefCell<Desktop>>, paint: &Paint) {
         let Ok(list) = value.get::<gdk::FileList>() else {
             return false;
         };
+        let folder = folder_at(&d, x, y);
+        aim(&d, None);
         if let Some(source) = own_source(target) {
-            finish_cross_drag(&d, &source, x, y);
+            match folder {
+                Some(folder) => drop_into(&d, &source, folder),
+                None => finish_cross_drag(&d, &source, x, y),
+            }
             return true;
         }
         let uris: Vec<_> = list.files().iter().map(|f| f.uri().to_string()).collect();
         if uris.is_empty() {
             return false;
+        }
+        if let Some(folder) = folder {
+            move_into(&d, uris, Vec::new(), folder);
+            return true;
         }
         import_drop(&d, uris, (x, y), false, false, |_| {});
         true
@@ -2148,7 +2166,7 @@ fn controllers(d: &Rc<RefCell<Desktop>>, paint: &Paint) {
             }
             gdk::Key::F2 => rename(&d),
             gdk::Key::space if !mods.intersects(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK) => quick_look(&d),
-            gdk::Key::z | gdk::Key::Z if mods.contains(gdk::ModifierType::CONTROL_MASK) => undo_trash(&d),
+            gdk::Key::z | gdk::Key::Z if mods.contains(gdk::ModifierType::CONTROL_MASK) => undo(&d),
             gdk::Key::c | gdk::Key::C if mods.contains(gdk::ModifierType::CONTROL_MASK) => {
                 let paint = d.borrow().paint.clone();
                 clip(&paint, &selected_files(&d), false);

@@ -194,7 +194,7 @@ fn rows(d: &Rc<RefCell<Desktop>>, app: &Rc<App>, entries: Vec<MenuAction>, (x, y
                 }
                 MenuAction::Undo => {
                     if let Some(d) = weak.upgrade() {
-                        undo_trash(&d);
+                        super::ops::undo(&d);
                     }
                 }
                 MenuAction::NewFolder => {

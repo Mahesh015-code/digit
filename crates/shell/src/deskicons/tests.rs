@@ -1046,6 +1046,45 @@ fn cross_device_cut_removes_only_fully_copied_sources() {
 }
 
 #[test]
+fn a_drop_goes_into_the_topmost_folder_and_never_into_what_is_dragged() {
+    let at = |x: f64| Rect { x, y: 0.0, w: 100.0, h: 100.0 };
+    let items = [("docs", true, at(0.0)), ("note", false, at(50.0)), ("held", true, at(0.0))];
+    let held: BTreeSet<String> = ["held".to_string()].into();
+    let pick = |dragged: &BTreeSet<String>, x: f64| topmost_folder(items.iter().map(|(n, d, r)| (*n, *d, Rect { x: r.x, y: r.y, w: r.w, h: r.h })), dragged, x, 10.0).map(str::to_string);
+    assert_eq!(pick(&held, 20.0).as_deref(), Some("docs"));
+    assert_eq!(pick(&held, 70.0), None, "a file covers the folder there");
+    assert_eq!(pick(&held, 300.0), None);
+    assert_eq!(pick(&BTreeSet::new(), 20.0).as_deref(), Some("held"));
+}
+
+#[test]
+fn files_move_into_a_folder_beside_ones_of_the_same_name_and_a_folder_never_into_itself() {
+    let dir = temp();
+    let docs = dir.join("docs");
+    std::fs::create_dir_all(docs.join("sub")).unwrap();
+    std::fs::create_dir_all(dir.join("more")).unwrap();
+    std::fs::write(dir.join("a.txt"), "new").unwrap();
+    std::fs::write(docs.join("a.txt"), "old").unwrap();
+    let uri = |p: &Path| gio::File::for_path(p).uri().to_string();
+    assert!(move_files(vec![uri(&dir.join("a.txt")), uri(&dir.join("more")), uri(&docs)], &docs).1.is_empty());
+    assert!(!dir.join("a.txt").exists() && !dir.join("more").exists());
+    assert_eq!(std::fs::read(docs.join("a.txt")).unwrap(), b"old");
+    assert_eq!(std::fs::read(docs.join("a (2).txt")).unwrap(), b"new");
+    assert!(docs.join("more").is_dir());
+    assert_eq!(move_files(vec![uri(&docs)], &docs.join("sub")).1.len(), 1, "a folder can't go inside itself");
+    assert!(docs.join("sub").is_dir());
+    // Undone, it goes back; with its name taken meanwhile, beside what took it.
+    std::fs::write(dir.join("b.txt"), "b").unwrap();
+    let (moved, _) = move_files(vec![uri(&dir.join("b.txt"))], &docs);
+    assert_eq!(moved, [(dir.join("b.txt"), docs.join("b.txt"))]);
+    std::fs::write(dir.join("b.txt"), "newer").unwrap();
+    assert_eq!(put_back(&gio::File::for_path(&moved[0].1), &moved[0].0).unwrap(), dir.join("b (2).txt"));
+    assert_eq!(std::fs::read(dir.join("b.txt")).unwrap(), b"newer");
+    assert!(put_back(&gio::File::for_path(&moved[0].1), &moved[0].0).is_err(), "it's gone from the folder");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn import_moves_on_same_filesystem_and_refuses_collisions() {
     let dir = temp();
     std::fs::create_dir_all(dir.join("Desktop")).unwrap();
