@@ -70,3 +70,15 @@ make -s install
 grep -qx updated "$DESTDIR/opt/digit/bin/digit"
 grep -qx custom "$DESTDIR/etc/pam.d/digit"
 test -z "$(find "$DESTDIR" -name '.digit-install.*' -print -quit)"
+
+# Only unchanged, regular device rules belong to the source uninstaller.
+rules=$DESTDIR/etc/udev/rules.d
+mkdir -p "$rules"
+cp data/udev/70-digit-barracuda.rules "$rules/"
+echo custom > "$rules/70-digit-barracuda-x-0550.rules"
+ln -s "$PWD/data/udev/70-digit-barracuda-x-0552.rules" "$rules/70-digit-barracuda-x-0552.rules"
+make -s uninstall
+test ! -e "$rules/70-digit-barracuda.rules"
+grep -qx custom "$rules/70-digit-barracuda-x-0550.rules"
+test -L "$rules/70-digit-barracuda-x-0552.rules"
+grep -qx custom "$DESTDIR/etc/pam.d/digit"

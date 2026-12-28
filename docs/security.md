@@ -25,7 +25,9 @@ separate process (see below).
 Settings and the shell request explicit consent before invoking the root-owned
 `/usr/lib/digit/device-support` through `pkexec`. This one-shot executable ships
 with Digit, has no setuid bit and uses the default polkit authorization.
-It accepts only an enable or disable action and a compiled-in model key.
+Settings can enable or disable a compiled-in model key. On package removal,
+the helper also accepts `cleanup` without arguments. This only removes regular
+files whose paths and contents match the built-in rules.
 It never executes a shell or reads rule content from the user's installation.
 It checks the connected USB ID before enabling, refuses to overwrite custom
 rules and removes only matching rule files. The rule grants active local

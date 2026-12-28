@@ -49,8 +49,12 @@ uninstall:
 uninstall-system:
 	rm -f "$(SESSIONS)/digit-hyprland.desktop" "$(SESSIONS)/digit-niri.desktop" "$(DESTDIR)/usr/lib/digit/device-support"
 	if [ -d "$(DESTDIR)/usr/lib/digit" ]; then rmdir --ignore-fail-on-non-empty "$(DESTDIR)/usr/lib/digit"; fi
-	if cmp -s data/pam/digit "$(DESTDIR)/etc/pam.d/digit"; then rm -f "$(DESTDIR)/etc/pam.d/digit"; fi
-	for f in data/udev/*.rules; do t="$(DESTDIR)/etc/udev/rules.d/$${f##*/}"; if cmp -s $$f "$$t"; then rm -f "$$t"; fi; done
+	@t="$(DESTDIR)/etc/pam.d/digit"; if [ -f "$$t" ] && [ ! -L "$$t" ] && cmp -s data/pam/digit "$$t"; then rm -f "$$t"; fi
+	@changed=no; for f in data/udev/*.rules; do \
+		t="$(DESTDIR)/etc/udev/rules.d/$${f##*/}"; \
+		if [ -f "$$t" ] && [ ! -L "$$t" ] && cmp -s "$$f" "$$t"; then rm -f "$$t" || exit 1; changed=yes; fi; \
+	done; \
+	if [ "$$changed" = yes ] && [ -z "$(DESTDIR)" ] && [ -S /run/udev/control ]; then /usr/bin/udevadm control --reload-rules; fi
 
 caches:
 	@if command -v fc-cache >/dev/null; then fc-cache "$(SHARE)/fonts" || :; fi

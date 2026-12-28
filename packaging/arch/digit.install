@@ -11,3 +11,9 @@ post_install() {
 
 MSG
 }
+
+pre_remove() {
+  if [ -x /usr/lib/digit/device-support ]; then
+    /usr/lib/digit/device-support cleanup || echo "Digit could not clean up all USB rules." >&2
+  fi
+}

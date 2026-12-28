@@ -34,6 +34,7 @@ ExclusiveArch:  x86_64
 
 BuildRequires:  cargo >= 1.97
 BuildRequires:  rust >= 1.97
+BuildRequires:  bash
 BuildRequires:  gcc
 BuildRequires:  make
 BuildRequires:  zstd
@@ -50,6 +51,7 @@ Conflicts:      digit
 Conflicts:      digit-git
 %endif
 
+Requires(preun): /usr/bin/rpm
 Requires:       hicolor-icon-theme
 %if 0%{?suse_version}
 Requires:       pam%{?_isa}
@@ -87,6 +89,9 @@ Recommends:     PackageKit
 Recommends:     flatpak
 Recommends:     bubblewrap
 Recommends:     7zip
+Recommends:     zip
+Recommends:     unzip
+Recommends:     tar
 Recommends:     wl-clipboard
 Recommends:     kitty
 Recommends:     cava
@@ -147,6 +152,17 @@ DIGIT_BUILD_SOURCE=RPM make build CARGO_FLAGS='--frozen -j%{_smp_build_ncpus}'
 
 %check
 desktop-file-validate %{buildroot}%{_datadir}/applications/*.desktop
+
+# Keep access rules across upgrades and swaps between digit and digit-git.
+%preun
+%if 0%{?snapshot:1}
+other=digit
+%else
+other=digit-git
+%endif
+if [ "$1" -eq 0 ] && [ -x %{_prefix}/lib/digit/device-support ] && ! /usr/bin/rpm -q --quiet "$other"; then
+    %{_prefix}/lib/digit/device-support cleanup || echo "Digit could not clean up all USB rules." >&2
+fi
 
 %files
 %license LICENSE

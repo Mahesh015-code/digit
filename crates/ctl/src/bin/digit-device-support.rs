@@ -21,8 +21,8 @@ fn request(args: &[String]) -> Option<(Model, bool)> {
 fn change(path: &Path, rule: &str, enable: bool) -> io::Result<()> {
     match fs::symlink_metadata(path) {
         Ok(meta) => {
-            if !meta.is_file() || fs::read_to_string(path)? != rule {
-                return Err(io::Error::other("Refusing to replace a custom rule"));
+            if !meta.is_file() || fs::read(path)? != rule.as_bytes() {
+                return Err(io::Error::new(io::ErrorKind::AlreadyExists, "custom rule"));
             }
             if !enable {
                 fs::remove_file(path)?;
@@ -48,8 +48,33 @@ fn udev(args: &[&str]) -> io::Result<()> {
     }
 }
 
+// Package removal must work without a connected receiver, sysfs or a running udev.
+fn cleanup(root: &Path) -> io::Result<bool> {
+    let mut removed = false;
+    let mut failure = None;
+    for model in MODELS {
+        let path = root.join(model.path().trim_start_matches('/'));
+        match change(&path, model.rule(), false) {
+            Ok(()) => removed = true,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => {
+                eprintln!("Keeping {}: {e}", path.display());
+                if e.kind() != io::ErrorKind::AlreadyExists { failure = Some(e); }
+            }
+        }
+    }
+    failure.map_or(Ok(removed), Err)
+}
+
 fn main() -> io::Result<()> {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
+    if args == ["cleanup"] {
+        let removed = cleanup(Path::new("/"))?;
+        if removed && Path::new("/run/udev/control").exists() {
+            udev(&["control", "--reload-rules"])?;
+        }
+        return Ok(());
+    }
     let (model, enable) = request(&args).ok_or_else(|| io::Error::other("Invalid device or action"))?;
     let nodes: Vec<_> = fs::read_dir("/sys/class/hidraw")?.flatten().map(|e| e.path())
         .filter(|p| fs::read_to_string(p.join("device/uevent")).is_ok_and(|s| model.matches(&s))).collect();
@@ -75,6 +100,27 @@ mod tests {
         for args in [vec!["enable", "../foo"], vec!["install", "barracuda-x-chroma"], vec!["enable", "barracuda-x-chroma", "extra"]] {
             assert!(request(&args.into_iter().map(String::from).collect::<Vec<_>>()).is_none());
         }
+    }
+
+    #[test]
+    fn uninstall_preserves_custom_files_and_symlinks_without_devices() {
+        let root = std::env::temp_dir().join(format!("digit-cleanup-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        fs::create_dir_all(root.join("etc/udev/rules.d")).unwrap();
+        let path = |m: Model| root.join(m.path().trim_start_matches('/'));
+        let original = path(MODELS[0]);
+        let custom = path(MODELS[1]);
+        let link = path(MODELS[2]);
+        fs::write(&original, MODELS[0].rule()).unwrap();
+        fs::write(&custom, "custom").unwrap();
+        fs::write(root.join("target"), MODELS[2].rule()).unwrap();
+        std::os::unix::fs::symlink(root.join("target"), &link).unwrap();
+        assert!(cleanup(&root).unwrap());
+        assert!(!original.exists());
+        assert_eq!(fs::read_to_string(custom).unwrap(), "custom");
+        assert!(link.is_symlink());
+        assert!(!cleanup(&root).unwrap());
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

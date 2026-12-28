@@ -88,6 +88,9 @@ system looks in that folder's `share`.
 | Terminal for Super+Return, when you have none | `kitty` | `kitty` | `kitty` |
 | Screenshots that stay on the clipboard | `wl-clipboard` | `wl-clipboard` | `wl-clipboard` |
 | Screen recording | `gpu-screen-recorder` | `gpu-screen-recorder` (in the Hyprland COPR) | `gpu-screen-recorder` |
+| X11 apps on niri | `xwayland-satellite` | `xwayland-satellite` | `xwayland-satellite` |
+| Creating and extracting ZIP files | `zip unzip` | `zip unzip` | `zip unzip` |
+| 7-Zip extraction in Files | `7zip bubblewrap` | `7zip bubblewrap` | `7zip bubblewrap` |
 | Audio visualizer | `cava` | `cava` | `cava` |
 | Apps from Flathub | `flatpak` | `flatpak` | `flatpak` |
 | System apps in Store | `archlinux-appstream-data` | `PackageKit` | `PackageKit PackageKit-backend-zypp` |
@@ -132,6 +135,10 @@ overwrites them.
 
 **From source:** run `sudo make uninstall` in your checkout, with the same `PREFIX` if you
 gave one. It leaves alone anything that belongs to a package.
+
+Uninstalling removes unchanged Digit USB receiver rules from
+`/etc/udev/rules.d`. Custom rules and symlinks stay in place. Reconnect the
+receiver to drop any remaining access. Upgrading keeps the rules.
 
 Either way your settings in `~/.config/digit` stay. Remove them by hand if you want a clean
 slate.
