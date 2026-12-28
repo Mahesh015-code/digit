@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+# Called by make install. Stage on each destination filesystem so replacing a
+# running program is a rename, even when /usr, /etc and PREFIX are separate.
+set -euo pipefail
+root=$1
+prefix=$2
+fonts=$3
+bin=$root$prefix/bin
+share=$root$prefix/share
+sessions=$root/usr/share/wayland-sessions
+from=
+if [[ $prefix != /usr ]]; then from=$prefix/bin/; fi
+if [[ ! $prefix =~ ^/[a-zA-Z0-9_./+-]*$ ]]; then
+    echo "Use an absolute PREFIX without spaces or quotes." >&2
+    exit 1
+fi
+
+sources=() targets=() modes=()
+add() {
+    if [[ ! -f $2 || ! -s $2 || ! -r $2 ]]; then
+        echo "Missing or unreadable $2. Run make first, without sudo." >&2
+        exit 1
+    fi
+    if [[ -e $3 && ! -f $3 ]]; then
+        echo "Expected a file at $3." >&2
+        exit 1
+    fi
+    modes+=("$1")
+    sources+=("$2")
+    targets+=("$3")
+}
+
+# Source installs share login entries across prefixes. Package builds already
+# have private build roots and need no system lock.
+if [[ -z $root ]]; then
+    exec 9</usr/share
+    flock -n 9 || { echo "Another installation is in progress." >&2; exit 1; }
+fi
+
+if [[ ! -x target/release/digit ]]; then
+    echo "Nothing is built yet. Run make first, without sudo." >&2
+    exit 1
+fi
+for b in $BINS; do add 755 "target/release/$b" "$bin/$b"; done
+add 755 target/release/digit-device-support "$root/usr/lib/digit/device-support"
+add 755 data/session/digit-session "$bin/digit-session"
+add 644 data/wallpapers/Still.png "$share/backgrounds/digit-still.png"
+for app in $APPS; do
+    add 644 "data/applications/dev.digit.$app.desktop" "$share/applications/dev.digit.$app.desktop"
+    icon=icons/hicolor/scalable/apps/dev.digit.$app.svg
+    add 644 "data/$icon" "$share/$icon"
+done
+if [[ -n $fonts ]]; then
+    while read -r sum file url; do
+        add 644 "$fonts/$file" "$share/fonts/digit/$file"
+        echo "$sum  $fonts/$file" | sha256sum --check --quiet
+    done < packaging/fonts.txt
+fi
+if [[ ! -e $root/etc/pam.d/digit && ! -L $root/etc/pam.d/digit ]]; then
+    add 644 data/pam/digit "$root/etc/pam.d/digit"
+fi
+for wm in hyprland niri; do
+    add 644 "data/session/digit-$wm.desktop" "$sessions/digit-$wm.desktop"
+done
+
+stages=()
+pending=0
+cleanup() {
+    local status=$? i dir target
+    trap - EXIT
+    trap '' INT TERM HUP
+    set +e
+    for ((i=${#stages[@]}-1; i>=0; i--)); do
+        dir=${stages[i]}
+        target=${targets[i]}
+        # The rename consumed 'new' only if this file actually went live.
+        if (( i < pending )) && [[ ! -e $dir/new ]]; then
+            if [[ -e $dir/old || -L $dir/old ]]; then
+                mv -fT -- "$dir/old" "$target" || {
+                    echo "Could not restore $target. Previous file saved in $dir/old" >&2
+                    continue
+                }
+            else
+                rm -f -- "$target" || echo "Could not remove $target" >&2
+            fi
+        fi
+        rm -rf -- "$dir"
+    done
+    exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+
+read -ra install_cmd <<< "$INSTALL"
+for i in "${!targets[@]}"; do
+    target=${targets[i]}
+    mkdir -p -- "${target%/*}"
+    dir=$(mktemp -d "${target%/*}/.digit-install.XXXXXXXX")
+    stages+=("$dir")
+    "${install_cmd[@]}" -m"${modes[i]}" -- "${sources[i]}" "$dir/new"
+    if [[ $target == *.desktop && -n $from ]]; then
+        sed -i "s|^Exec=digit-|Exec=${from}digit-|" "$dir/new"
+    fi
+    if [[ -e $target || -L $target ]]; then
+        ln -PT -- "$target" "$dir/old"
+    fi
+done
+for i in "${!targets[@]}"; do
+    pending=$((i+1))
+    mv -fT -- "${stages[i]}/new" "${targets[i]}"
+done
+pending=0

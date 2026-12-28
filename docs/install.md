@@ -71,6 +71,12 @@ against `packaging/fonts.txt`. `make install` then puts in place:
 | Helper for [USB headsets](#optional-usb-headset-battery-support) | `/usr/lib/digit` |
 | The lock screen's PAM service | `/etc/pam.d/digit`, unless there is one |
 
+Before replacing files, `make install` checks the inputs and stages each file on
+its destination filesystem. If a replacement fails or the installer receives
+INT, TERM or HUP, it attempts to restore the previous files. A power loss or
+SIGKILL can still interrupt this step. In that case, rerun `make install`
+from the same complete build before logging back in.
+
 The first two move with `PREFIX`, given to install and uninstall alike:
 `sudo make install PREFIX=/opt/digit`. Fonts and launchers are only found there when the
 system looks in that folder's `share`.

@@ -8,6 +8,8 @@ export XDG_STATE_HOME="$tmp/state" XDG_CACHE_HOME="$tmp/cache" XDG_RUNTIME_DIR="
 mkdir -m 700 "$XDG_RUNTIME_DIR"
 unset DISPLAY WAYLAND_DISPLAY NIRI_SOCKET HYPRLAND_INSTANCE_SIGNATURE DBUS_SESSION_BUS_ADDRESS
 
+bash .github/scripts/check-install-failures.sh
+
 root="$tmp/root"
 make install DESTDIR="$root" PREFIX=/usr FONTS=
 bin="$root/usr/bin"
