@@ -221,3 +221,57 @@ fn niri_says_super_alone_does_nothing_and_whether_other_keys_still_work() {
     assert_eq!(unbindable_on(true, &keys(&["SUPER", "SUPER + K"])), Some("niri can't use Super alone yet; its other keys still work"));
     assert_eq!(unbindable_on(true, &[]), None);
 }
+
+#[test]
+fn failed_preparation_keeps_the_previous_generation() {
+    isolated("failed_preparation_keeps_the_previous_generation", None, |root| {
+        use std::fs;
+        for (wm, main, ext) in [("hyprland", "hyprland.lua", "lua"), ("niri", "config.kdl", "kdl")] {
+            let dir = root.join("digit").join(wm);
+            fs::create_dir_all(&dir).unwrap();
+            let includes = dir.join("digit");
+            fs::write(&includes, "not a directory").unwrap();
+            assert!(prepare(wm).is_err());
+            assert!(!dir.join(main).exists());
+            fs::remove_file(&includes).unwrap();
+            prepare(wm).unwrap();
+            let base = includes.join(format!("digit-base.{ext}"));
+            fs::write(&base, "previous generation").unwrap();
+            // Fail on the last rename, after exchanging the includes.
+            fs::remove_file(dir.join(main)).unwrap();
+            fs::create_dir(dir.join(main)).unwrap();
+            assert!(prepare(wm).is_err());
+            assert_eq!(fs::read_to_string(&base).unwrap(), "previous generation");
+            fs::remove_dir(dir.join(main)).unwrap();
+            prepare(wm).unwrap();
+            assert_ne!(fs::read_to_string(base).unwrap(), "previous generation");
+            assert!(!fs::read_dir(dir).unwrap().flatten().any(|e| e.file_name().to_string_lossy().starts_with(".prepare-")));
+        }
+    });
+}
+
+#[test]
+fn invalid_preferences_without_backup_keep_the_session_and_displays() {
+    isolated("invalid_preferences_without_backup_keep_the_session_and_displays", Some("hyprland"), |root| {
+        use std::fs;
+        crate::prefs::set("theme_qt", true.into()).unwrap();
+        let monitors = root.join("digit/hyprland/digit/digit-monitors.lua");
+        let outputs = root.join("digit/niri/digit-outputs.kdl");
+        prepare("hyprland").unwrap();
+        prepare("niri").unwrap();
+        fs::write(&monitors, "-- my monitors\n").unwrap();
+        fs::write(&outputs, "// my outputs\n").unwrap();
+        prepare("hyprland").unwrap();
+        prepare("niri").unwrap();
+        assert_eq!(fs::read_to_string(monitors).unwrap(), "-- my monitors\n");
+        assert_eq!(fs::read_to_string(outputs).unwrap(), "// my outputs\n");
+        fs::write(crate::prefs::path(), "font = 42").unwrap();
+        fs::write(crate::prefs::path().with_extension("toml.last-good"), "[").unwrap();
+        assert!(sync_all().is_err());
+        for (wm, ext) in [("hyprland", "lua"), ("niri", "kdl")] {
+            assert!(prepare(wm).is_err());
+            let base = root.join(format!("digit/{wm}/digit/digit-base.{ext}"));
+            assert!(fs::read_to_string(base).unwrap().contains("qt6ct"));
+        }
+    });
+}

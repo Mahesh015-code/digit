@@ -49,6 +49,10 @@ pub fn load() -> Option<Loaded> {
     current(true)
 }
 
+pub(crate) fn usable() -> bool {
+    current(false).is_some()
+}
+
 pub fn read() -> toml::Table {
     current(false).map(|(_, table)| table).unwrap_or_default()
 }

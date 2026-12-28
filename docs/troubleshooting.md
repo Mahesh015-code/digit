@@ -102,6 +102,12 @@ niri validate -c "${XDG_CONFIG_HOME:-$HOME/.config}/digit/niri/config.kdl"
 
 ## Broken configuration
 
+At login, Digit prepares the compositor includes in a temporary directory.
+If preparation fails, the launcher checks that the previous entry and its
+required files are present and readable. If files are missing, it starts
+the normal compositor session without Digit. This check cannot detect syntax
+errors in custom files.
+
 If you just edited `hyprland/user.lua` or `niri/user.kdl`, undo that change
 first. These files live under `${XDG_CONFIG_HOME:-$HOME/.config}/digit` and
 load after Digit's generated files.

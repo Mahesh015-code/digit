@@ -1,6 +1,9 @@
 //! The compositor config digit manages, whichever compositor is running: Hyprland through
 //! `hyprconf`, niri through `niriconf`. Settings and the shell talk to this.
 
+mod generation;
+pub(crate) use generation::generate;
+
 use crate::hyprconf;
 use crate::keybinds::Bind;
 use crate::niriconf;

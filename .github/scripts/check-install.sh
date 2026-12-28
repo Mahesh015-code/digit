@@ -36,5 +36,36 @@ commit=$(git rev-parse HEAD | cut -c1-8)
     .commit == $hash and (.version | length > 0) and .displays == [] and
     .shell == "unreachable" and .tools["digit-settings"] == "found"'
 
+# Exercise login fallback without starting a compositor or contacting systemd.
+mkdir "$tmp/mock"
+for program in start-hyprland niri-session; do
+    cat > "$tmp/mock/$program" <<'EOF'
+#!/bin/sh
+printf '%s|%s|%s\n' "${DIGIT_SESSION:-}" "${NIRI_CONFIG:-}" "$*"
+EOF
+    chmod +x "$tmp/mock/$program"
+done
+printf '#!/bin/sh\nexit 0\n' > "$tmp/mock/systemctl"
+chmod +x "$tmp/mock/systemctl"
+launch() {
+    PATH="$tmp/mock:$PATH" "$bin/digit-session" "$1"
+}
+# An invalid preference file and no backup must leave the generated files alone.
+echo 'font = 42' > "$config/config.toml"
+test "$(launch hyprland)" = "hyprland||-- --config $config/hyprland/hyprland.lua"
+test "$(launch niri)" = "niri|$config/niri/config.kdl|"
+rm "$config/hyprland/digit/digit-base.lua" "$config/niri/digit/digit-autostart.kdl"
+test "$(launch hyprland)" = '||'
+test "$(launch niri)" = '||'
+rm "$config/config.toml"
+for wm in hyprland niri; do
+    rm -rf "$config/$wm"
+    mkdir "$config/$wm"
+    touch "$config/$wm/digit"
+    test "$(launch "$wm")" = '||'
+    test ! -e "$config/$wm/hyprland.lua"
+    test ! -e "$config/$wm/config.kdl"
+done
+
 make uninstall DESTDIR="$root" PREFIX=/usr FONTS=
 test -z "$(find "$root" ! -type d -print -quit)"

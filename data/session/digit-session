@@ -12,10 +12,30 @@ config="${XDG_CONFIG_HOME:-$HOME/.config}/digit/$wm/$main"
 bin=$(CDPATH= cd -P "$(dirname "$0")" && pwd)
 prepare="$bin/digit-settings"
 [ -x "$prepare" ] || prepare=digit-settings
+# An older installer may have written the entry before its includes.
+complete_session() {
+    root=${config%/*}
+    case "$wm" in
+        hyprland) ext=lua; set -- workspaces monitors primary ;;
+        niri) ext=kdl; set -- compositor ;;
+    esac
+    for file in "$config" "$root/user.$ext" "$root/digit/init.$ext"; do
+        [ -f "$file" ] && [ -r "$file" ] || return 1
+    done
+    [ -s "$config" ] && [ -s "$root/digit/init.$ext" ] || return 1
+    for part in base decorations rules keybinds autostart "$@"; do
+        file="$root/digit/digit-$part.$ext"
+        [ -f "$file" ] && [ -r "$file" ] || return 1
+    done
+}
+
 if ! "$prepare" --prepare-session "$wm"; then
-    echo "Digit session preparation failed; trying the available config." >&2
-    if [ ! -f "$config" ]; then
+    if complete_session; then
+        echo "Digit session preparation failed; using the previous configuration." >&2
+    else
+        echo "No complete Digit configuration; starting the normal $wm session." >&2
         unset DIGIT_SESSION
+        if [ "$wm" = niri ]; then unset NIRI_CONFIG; fi
         config=
     fi
 fi

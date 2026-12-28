@@ -574,16 +574,12 @@ pub fn sync() -> Result<bool, String> {
     if !installed() {
         return Ok(false);
     }
-    generate()
+    crate::setup::generate(&hypr(), false, generate)
 }
 
-fn generate() -> Result<bool, String> {
-    // One change can save two settings at once (blur on + its strength), each starting a
-    // sync on its own thread; they must not write the same files at the same time.
-    static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let _one = WRITING.lock().unwrap_or_else(|e| e.into_inner());
-    let d = dir();
-    let mut changed = crate::setup::entry(&hypr(), "hyprland.lua", MAIN, "user.lua", "--")?;
+fn generate(root: &std::path::Path) -> Result<bool, String> {
+    let d = root.join("digit");
+    let mut changed = crate::setup::entry(root, "hyprland.lua", MAIN, "user.lua", "--")?;
     let e = |e: std::io::Error| format!("Could not write {}: {e}", d.display());
     let binds = shortcuts();
     changed |= write_if_changed(&d.join("init.lua"), INIT).map_err(e)?;
@@ -618,7 +614,7 @@ fn run(argv: &[&str]) -> Option<String> {
 
 /// Prepares the session without a display or compositor reload.
 pub fn prepare() -> Result<(), String> {
-    generate().map(|_| ())
+    crate::setup::generate(&hypr(), true, generate).map(|_| ())
 }
 
 /// Lets every key reach the focused app while Settings records a shortcut (`on`), or goes back

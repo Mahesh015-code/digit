@@ -874,8 +874,10 @@ dependencies = [
  "libc",
  "material-colors",
  "roxmltree",
+ "rustix",
  "serde",
  "serde_json",
+ "tempfile",
  "toml",
  "zbus",
 ]

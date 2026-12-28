@@ -423,7 +423,7 @@ pub fn sync() -> Result<bool, String> {
     if !installed() {
         return Ok(false);
     }
-    generate()
+    crate::setup::generate(&niri(), false, generate)
 }
 
 fn base_with(prefs: &toml::Table, gpu: &str) -> String {
@@ -431,11 +431,9 @@ fn base_with(prefs: &toml::Table, gpu: &str) -> String {
     fill(BASE, &[("gpu", gpu), ("qt", qt)])
 }
 
-fn generate() -> Result<bool, String> {
-    static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let _one = WRITING.lock().unwrap_or_else(|e| e.into_inner());
-    let d = dir();
-    let mut changed = crate::setup::entry(&niri(), "config.kdl", MAIN, "user.kdl", "//")?;
+fn generate(root: &std::path::Path) -> Result<bool, String> {
+    let d = root.join("digit");
+    let mut changed = crate::setup::entry(root, "config.kdl", MAIN, "user.kdl", "//")?;
     let e = |e: std::io::Error| format!("Could not write {}: {e}", d.display());
     let binds = keybinds::effective();
     changed |= write_if_changed(&d.join("init.kdl"), INIT).map_err(e)?;
@@ -446,7 +444,7 @@ fn generate() -> Result<bool, String> {
     let settings = format!("// Settings > Compositor. Written by digit; change them in digit Settings.\n// niri can't switch a setting like tap-to-click off from here; turn those off in user.kdl.\n\n{}", compositor());
     changed |= write_if_changed(&d.join("digit-compositor.kdl"), &settings).map_err(e)?;
     changed |= write_if_changed(&d.join("digit-decorations.kdl"), &decorations()).map_err(e)?;
-    let outputs_path = niri().join("digit-outputs.kdl");
+    let outputs_path = root.join("digit-outputs.kdl");
     let outputs = match std::fs::read_to_string(&outputs_path) {
         Ok(text) => text,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
@@ -462,7 +460,7 @@ fn generate() -> Result<bool, String> {
 
 /// Prepares the session without a display.
 pub fn prepare() -> Result<(), String> {
-    generate().map(|_| ())
+    crate::setup::generate(&niri(), true, generate).map(|_| ())
 }
 
 #[cfg(test)]
