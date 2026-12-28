@@ -509,6 +509,7 @@ fn window(app: &gtk::Application) -> gtk::ApplicationWindow {
     layer.add_overlay(&header(&window));
     content.append(&layer);
     content.append(&ui::activity());
+    updates::show_progress();
     root.append(&side);
     root.append(&content);
     if overlay {
@@ -740,7 +741,7 @@ fn main() -> glib::ExitCode {
     kit::app::lean("DIGIT_SETTINGS_RENDERER");
     let app = gtk::Application::new(Some(APP_ID), gio::ApplicationFlags::HANDLES_COMMAND_LINE);
     app.connect_startup(|_| gtk::Window::set_default_icon_name(APP_ID));
-    // An RGB update can keep the app alive after its last window closes.
+    // A package or RGB update can keep the app alive after its last window closes.
     // Reopening Settings must build a fresh window in that case.
     app.connect_window_removed(|_, window| {
         if main_window().as_ref().is_some_and(|w| w.upcast_ref::<gtk::Window>() == window) {

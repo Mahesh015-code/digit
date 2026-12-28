@@ -1,6 +1,73 @@
 use crate::{flatpak, fw, pk, system, ui};
-use gtk::{glib, prelude::*};
+use gtk::{gio, glib, prelude::*};
 use std::rc::Rc;
+
+#[derive(Clone, Copy)]
+enum Update {
+    System(pk::Progress),
+    Flatpak,
+}
+
+thread_local! {
+    static ACTIVE: std::cell::Cell<Option<Update>> = const { std::cell::Cell::new(None) };
+}
+
+/// A new window gets a new activity bar, even when the transaction is still running.
+pub fn show_progress() {
+    match ACTIVE.get() {
+        Some(Update::System(progress)) => ui::progress("Updating")(progress),
+        Some(Update::Flatpak) => ui::busy("Updating Flatpak apps", None),
+        None => {}
+    }
+}
+
+fn start(update: Update, task: impl Future<Output = Result<(), String>> + 'static) {
+    if !ui::begin() { return; }
+    ACTIVE.set(Some(update));
+    show_progress();
+    crate::reload("updates");
+    // Take the hold before yielding to GTK. Closing the last window can happen
+    // before the first poll, and the notification also needs the main loop.
+    let hold = gio::Application::default().map(|app| app.hold());
+    glib::spawn_future_local(async move {
+        let _hold = hold;
+        let result = task.await;
+        ACTIVE.set(None);
+        ui::end();
+        let (success, failure) = match update {
+            Update::System(_) => ("Updates installed", "System update failed"),
+            Update::Flatpak => ("Flatpak apps updated", "Flatpak update failed"),
+        };
+        if crate::main_window().is_some() {
+            match result {
+                Ok(()) => ui::done(success),
+                Err(e) => ui::fail(&e),
+            }
+            crate::reload("updates");
+        } else {
+            let summary = match result {
+                Ok(()) => success,
+                Err(e) => {
+                    eprintln!("digit-settings: {failure}: {e}");
+                    failure
+                }
+            };
+            notify(summary).await;
+        }
+    });
+}
+
+async fn notify(summary: &str) {
+    let Ok(conn) = gio::bus_get_future(gio::BusType::Session).await else { return };
+    let hints = glib::VariantDict::new(None);
+    hints.insert("desktop-entry", crate::APP_ID);
+    let args = ("Digit Settings", 0u32, crate::APP_ID, summary, "", Vec::<String>::new(), hints, -1i32).to_variant();
+    let interface = "org.freedesktop.Notifications";
+    if let Err(e) = conn.call_future(Some(interface), "/org/freedesktop/Notifications", interface, "Notify",
+        Some(&args), None, gio::DBusCallFlags::NONE, 3000).await {
+        eprintln!("digit-settings: could not send update notification: {e}");
+    }
+}
 
 fn rolling() -> bool {
     let id = system::os_id();
@@ -18,8 +85,18 @@ pub fn build() -> gtk::Widget {
     body.append(&ui::heading("Firmware"));
     let firm = Rc::new(ui::card());
     body.append(&*firm);
-    load_system(sys.clone(), false);
-    load_flatpak(apps.clone());
+    sys.set_sensitive(ACTIVE.get().is_none());
+    apps.set_sensitive(ACTIVE.get().is_none());
+    if matches!(ACTIVE.get(), Some(Update::System(_))) {
+        sys.append(&ui::row(Some("system_update_alt"), "Updating system packages…", "").0);
+    } else {
+        load_system(sys, false);
+    }
+    if matches!(ACTIVE.get(), Some(Update::Flatpak)) {
+        apps.append(&ui::row(Some("package_2"), "Updating Flatpak apps…", "").0);
+    } else {
+        load_flatpak(apps);
+    }
     load_firmware(firm.clone());
     scroll.upcast()
 }
@@ -66,8 +143,7 @@ fn load_system(card: Rc<gtk::Box>, refresh: bool) {
             let update = ui::button("Update", "accent");
             end.append(&update);
             let ids: Vec<String> = list.iter().map(|p| p.id.clone()).collect();
-            let c = card.clone();
-            update.connect_clicked(move |b| update_system(b, ids.clone(), c.clone()));
+            update.connect_clicked(move |b| update_system(b, ids.clone()));
         }
         card.append(&row);
         if !list.is_empty() {
@@ -97,7 +173,7 @@ fn load_system(card: Rc<gtk::Box>, refresh: bool) {
     });
 }
 
-fn update_system(button: &gtk::Button, ids: Vec<String>, card: Rc<gtk::Box>) {
+fn update_system(button: &gtk::Button, ids: Vec<String>) {
     let parent = ui::root(button);
     if rolling() {
         ui::confirm(
@@ -127,17 +203,11 @@ fn update_system(button: &gtk::Button, ids: Vec<String>, card: Rc<gtk::Box>) {
                 ui::done("Ready to update");
                 let items: Vec<String> = changes.iter().map(|p| format!("{} {}", p.name(), p.version())).collect();
                 ui::confirm(parent, "Install updates?", &format!("{} packages will change.", changes.len()), &items, "Update", "accent", move || {
-                    glib::spawn_future_local(async move {
-                        if !ui::begin() {
-                            return;
-                        }
-                        let r = pk::update(&ids, false, ui::progress("Updating")).await;
-                        ui::end();
-                        match r {
-                            Ok(_) => ui::done("Updates installed"),
-                            Err(e) => ui::fail(&e),
-                        }
-                        load_system(card, false);
+                    start(Update::System(pk::Progress::default()), async move {
+                        pk::update(&ids, false, |progress| {
+                            ACTIVE.set(Some(Update::System(progress)));
+                            show_progress();
+                        }).await.map(|_| ())
                     });
                 });
             }
@@ -164,23 +234,7 @@ fn load_flatpak(card: Rc<gtk::Box>) {
                 if !list.is_empty() {
                     let b = ui::button("Update apps", "accent");
                     end.append(&b);
-                    let c = card.clone();
-                    b.connect_clicked(move |_| {
-                        let c = c.clone();
-                        glib::spawn_future_local(async move {
-                            if !ui::begin() {
-                                return;
-                            }
-                            ui::busy("Updating Flatpak apps", None);
-                            let r = flatpak::update_all().await;
-                            ui::end();
-                            match r {
-                                Ok(()) => ui::done("Flatpak apps updated"),
-                                Err(e) => ui::fail(&e),
-                            }
-                            load_flatpak(c);
-                        });
-                    });
+                    b.connect_clicked(|_| start(Update::Flatpak, flatpak::update_all()));
                 }
                 card.append(&row);
                 for (id, version) in &list {
@@ -237,4 +291,52 @@ fn load_firmware(card: Rc<gtk::Box>) {
             Err(e) => card.append(&ui::row(Some("error"), "Firmware service unavailable", &e).0),
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn windowless_update_waits_for_result_and_notifies_once() {
+        // Own the notifications name only in an isolated child bus.
+        let Ok(case) = std::env::var("DIGIT_UPDATE_TEST") else {
+            for case in ["success", "failure"] {
+                let out = std::process::Command::new("dbus-run-session")
+                    .arg("--").arg(std::env::current_exe().unwrap())
+                    .args(["--exact", "updates::tests::windowless_update_waits_for_result_and_notifies_once", "--nocapture"])
+                    .env("DIGIT_UPDATE_TEST", case).output().unwrap();
+                assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+            }
+            return;
+        };
+        let conn = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE).unwrap();
+        let name = "org.freedesktop.Notifications";
+        conn.call_sync(Some("org.freedesktop.DBus"), "/org/freedesktop/DBus", "org.freedesktop.DBus",
+            "RequestName", Some(&(name, 0u32).to_variant()), None, gio::DBusCallFlags::NONE, 2000, gio::Cancellable::NONE).unwrap();
+        let node = gio::DBusNodeInfo::for_xml(r#"<node><interface name="org.freedesktop.Notifications">
+            <method name="Notify"><arg type="s"/><arg type="u"/><arg type="s"/><arg type="s"/>
+            <arg type="s"/><arg type="as"/><arg type="a{sv}"/><arg type="i"/><arg type="u" direction="out"/>
+            </method></interface></node>"#).unwrap();
+        let messages = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let received = messages.clone();
+        let _id = conn.register_object("/org/freedesktop/Notifications", &node.lookup_interface(name).unwrap())
+            .method_call(move |_, _, _, _, _, params, invocation| {
+                received.borrow_mut().push(params.child_value(3).get::<String>().unwrap());
+                invocation.return_value(Some(&(1u32,).to_variant()));
+            }).build().unwrap();
+
+        let app = gio::Application::new(None, gio::ApplicationFlags::NON_UNIQUE);
+        let success = case == "success";
+        app.connect_activate(move |_| {
+            let update = if success { Update::System(pk::Progress::default()) } else { Update::Flatpak };
+            start(update, async move {
+                glib::timeout_future(std::time::Duration::from_millis(10)).await;
+                if success { Ok(()) } else { Err("private backend details".into()) }
+            });
+        });
+        assert_eq!(app.run_with_args(&["test"]), glib::ExitCode::SUCCESS);
+        assert!(ACTIVE.get().is_none());
+        assert_eq!(messages.borrow().as_slice(), [if success { "Updates installed" } else { "Flatpak update failed" }]);
+    }
 }

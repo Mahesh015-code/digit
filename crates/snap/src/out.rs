@@ -208,8 +208,10 @@ pub fn notify(summary: &str, body: &str, image: Option<&std::path::Path>) {
             hints.insert("image-path", i.as_str());
         }
         let actions: Vec<String> = Vec::new();
-        let args = ("Screenshot", 0u32, crate::APP_ID, summary.as_str(), body.as_str(), actions, hints.end(), 4000i32).to_variant();
-        let _ = conn.call_future(Some("org.freedesktop.Notifications"), "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "Notify", Some(&args), None, gio::DBusCallFlags::NONE, 3000).await;
+        let args = ("Screenshot", 0u32, crate::APP_ID, summary.as_str(), body.as_str(), actions, hints, 4000i32).to_variant();
+        if let Err(e) = conn.call_future(Some("org.freedesktop.Notifications"), "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "Notify", Some(&args), None, gio::DBusCallFlags::NONE, 3000).await {
+            eprintln!("digit-snap: could not send notification: {e}");
+        }
     });
 }
 

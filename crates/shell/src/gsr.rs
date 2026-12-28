@@ -135,8 +135,10 @@ pub fn notify(summary: &str, body: &str) {
         let hints = glib::VariantDict::new(None);
         hints.insert("desktop-entry", APP_ID);
         let actions: Vec<String> = Vec::new();
-        let args = ("Recorder", 0u32, APP_ID, summary.as_str(), body.as_str(), actions, hints.end(), 5000i32).to_variant();
-        let _ = conn.call_future(Some("org.freedesktop.Notifications"), "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "Notify", Some(&args), None, gio::DBusCallFlags::NONE, 3000).await;
+        let args = ("Recorder", 0u32, APP_ID, summary.as_str(), body.as_str(), actions, hints, 5000i32).to_variant();
+        if let Err(e) = conn.call_future(Some("org.freedesktop.Notifications"), "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "Notify", Some(&args), None, gio::DBusCallFlags::NONE, 3000).await {
+            eprintln!("digit recorder: could not send notification: {e}");
+        }
     });
 }
 
