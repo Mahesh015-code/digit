@@ -29,6 +29,38 @@ jobs:
           rustc --edition=2024 --test crates/files/src/unpack/sandbox.rs -o "$RUNNER_TEMP/sandbox-test"
           "$RUNNER_TEMP/sandbox-test"
 
+  rpm:
+    name: RPM (${{ matrix.distro }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - distro: fedora
+            image: fedora:44
+          - distro: opensuse
+            image: registry.opensuse.org/opensuse/tumbleweed:latest
+    container: ${{ matrix.image }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install RPM tools
+        run: |
+          if [[ "${{ matrix.distro }}" == fedora ]]; then
+            dnf -y install git rpm-build util-linux
+          else
+            zypper --non-interactive install --no-recommends git rpm-build util-linux
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check release and snapshot packages
+        run: |
+          # RPM macros and scriptlets can execute code from the checkout.
+          runuser -u nobody -- env HOME=/tmp bash .github/scripts/check-rpm.sh "${{ matrix.distro }}"
+
   linux:
     runs-on: ubuntu-latest
     container: archlinux:base-devel
