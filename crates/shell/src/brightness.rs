@@ -7,6 +7,10 @@ fn read(p: &Path) -> Option<u32> {
     std::fs::read_to_string(p).ok()?.trim().parse().ok()
 }
 
+fn current(dev: &Path) -> Option<u32> {
+    read(&dev.join("brightness")).or_else(|| read(&dev.join("actual_brightness")))
+}
+
 fn devices(class: &str, kbd: bool) -> Vec<PathBuf> {
     let Ok(dir) = std::fs::read_dir(format!("/sys/class/{class}")) else { return Vec::new() };
     let mut list: Vec<PathBuf> = dir
@@ -221,7 +225,7 @@ async fn keys_back() {
 
 fn screen() -> Option<(String, u32)> {
     let dev = devices("backlight", false).into_iter().next()?;
-    let now = read(&dev.join("actual_brightness")).or_else(|| read(&dev.join("brightness")))?;
+    let now = current(&dev)?;
     Some((dev.file_name()?.to_string_lossy().into_owned(), now))
 }
 
@@ -256,7 +260,7 @@ pub fn step(app: &Rc<App>, action: &str) -> bool {
     };
     let Some(dev) = devices(class, kbd).into_iter().next() else { return false };
     let Some(max) = read(&dev.join("max_brightness")) else { return false };
-    let now = read(&dev.join("actual_brightness")).or_else(|| read(&dev.join("brightness"))).unwrap_or(0);
+    let now = current(&dev).unwrap_or(0).min(max);
     let unit = if kbd { 1.0 / max.min(10) as f64 } else { 0.05 };
     let level = now as f64 / max as f64;
     let next = if up { (level + unit).min(1.0) } else { (level - unit).max(if kbd { 0.0 } else { 0.01 }) };
@@ -273,7 +277,7 @@ pub fn step(app: &Rc<App>, action: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{Keyboard, Kept, comeback, parse};
+    use super::{Keyboard, Kept, comeback, current, parse};
 
     #[test]
     fn the_kept_level_reads_back_and_bad_files_are_ignored() {
@@ -315,6 +319,18 @@ mod tests {
         assert_eq!([0, 34, 67, 100].map(|l| kbd(l, 100).next()), [34, 67, 100, 0]);
         assert_eq!(kbd(50, 100).next(), 67);
         assert_eq!([0, 3, 4, 7, 9].map(|l| kbd(l, 10).next()), [4, 4, 7, 10, 10]);
+    }
+
+    #[test]
+    fn the_screen_is_where_it_was_asked_to_be_not_where_the_driver_dims_it() {
+        let dev = std::env::temp_dir().join(format!("digit-backlight-{}", std::process::id()));
+        std::fs::create_dir_all(&dev).unwrap();
+        std::fs::write(dev.join("brightness"), "160\n").unwrap();
+        std::fs::write(dev.join("actual_brightness"), "100\n").unwrap();
+        assert_eq!(current(&dev), Some(160));
+        std::fs::remove_file(dev.join("brightness")).unwrap();
+        assert_eq!(current(&dev), Some(100));
+        std::fs::remove_dir_all(dev).unwrap();
     }
 
     #[test]
