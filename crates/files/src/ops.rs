@@ -1145,9 +1145,6 @@ pub fn ask_name(title: &str, initial: &str, action: &str, select_stem: bool, ext
     if let Some(x) = extra {
         body.append(&x);
     }
-    let error = kit::ui::text("", "warn");
-    error.set_visible(false);
-    body.append(&error);
     let cancel = kit::ui::button("Cancel", "");
     let ok = kit::ui::button(action, "accent");
     let ww = w.clone();
@@ -1156,15 +1153,9 @@ pub fn ask_name(title: &str, initial: &str, action: &str, select_stem: bool, ext
     buttons.append(&ok);
     let done = Rc::new(done);
     let commit = {
-        let (w, entry, error, done) = (w.clone(), entry.clone(), error.clone(), done.clone());
+        let (w, entry, done) = (w.clone(), entry.clone(), done.clone());
         move || {
-            let text = entry.text().trim().to_string();
-            if text.is_empty() || text == "." || text == ".." || text.contains('/') {
-                error.set_text("Names can't be empty or contain “/”");
-                error.set_visible(true);
-                return;
-            }
-            if done(text, &w) {
+            if done(entry.text().trim().to_string(), &w) {
                 w.close();
             }
         }

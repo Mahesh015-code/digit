@@ -496,16 +496,21 @@ fn removable(row: &gtk::ListBoxRow, file: &gio::File) {
     row.add_controller(click);
 }
 
+fn address(text: &str) -> Option<String> {
+    let uri = text.trim();
+    let (scheme, rest) = uri.split_once("://")?;
+    let known = ["sftp", "ssh", "smb", "ftp", "ftps", "dav", "davs", "afp", "nfs", "webdav", "webdavs"].contains(&scheme.to_lowercase().as_str());
+    (known && !rest.trim_matches('/').is_empty()).then(|| uri.to_string())
+}
+
 fn connect() {
     let hint = kit::ui::text("sftp://user@host/path · smb://server/share · ftp://host · dav://host", "sub");
     hint.set_wrap(true);
-    crate::ops::ask_name("Connect to Server", "sftp://", "Connect", false, Some(hint.upcast()), |uri, _| {
-        let uri = uri.trim().to_string();
-        let scheme = uri.split("://").next().unwrap_or_default().to_lowercase();
-        if !["sftp", "ssh", "smb", "ftp", "ftps", "dav", "davs", "afp", "nfs", "webdav", "webdavs"].contains(&scheme.as_str()) || !uri.contains("://") {
+    crate::ops::ask_name("Connect to Server", "sftp://", "Connect", false, Some(hint.upcast()), |text, _| {
+        let Some(uri) = address(&text) else {
             crate::toast("Use an address like sftp://user@host");
             return false;
-        }
+        };
         let f = gio::File::for_uri(&uri);
         let op = gtk::MountOperation::new(crate::window().as_ref());
         let target = f.clone();
@@ -516,4 +521,19 @@ fn connect() {
         });
         true
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::address;
+
+    #[test]
+    fn server_addresses_keep_their_slashes_and_spaces() {
+        assert_eq!(address(" smb://192.168.69.20/shares ").as_deref(), Some("smb://192.168.69.20/shares"));
+        assert_eq!(address("smb://nas/My Share").as_deref(), Some("smb://nas/My Share"));
+        assert_eq!(address("SFTP://user@host/path").as_deref(), Some("SFTP://user@host/path"));
+        for bad in ["", "sftp://", "smb:///", "192.168.69.20/shares", "http://host", "smb:/host"] {
+            assert_eq!(address(bad), None, "{bad:?}");
+        }
+    }
 }
