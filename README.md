@@ -4,7 +4,7 @@
 
 **A Wayland desktop for Hyprland and niri, built with Rust and GTK 4.**
 
-[digit.rocks](https://digit.rocks/) &emsp; [Install](#install) &emsp; [Shortcuts](https://digit.rocks/shortcuts/) &emsp; [Customize](https://digit.rocks/customize/)
+[digit.rocks](https://digit.rocks/) &emsp; [Install](#install) &emsp; [Shortcuts](https://digit.rocks/shortcuts/) &emsp; [Customize](https://digit.rocks/customize/) &emsp; [Issues](https://issues.digit.rocks/) &emsp; [Discord](https://discord.gg/A9VF7gcgNN)
 
 </div>
 
@@ -169,6 +169,6 @@ To add your own compositor rules, edit `~/.config/digit/hyprland/user.lua` or
 
 ## Contributing
 
-[Report a bug or suggest a feature](https://github.com/altugcetin/digit/issues/new/choose) · [Contribution guide](CONTRIBUTING.md) · [Security guidelines](SECURITY.md)
+[Chat on Discord](https://discord.gg/A9VF7gcgNN) · [Issue tracker](https://issues.digit.rocks/) · [Report a bug or suggest a feature](https://github.com/altugcetin/digit/issues/new/choose) · [Contribution guide](CONTRIBUTING.md) · [Security guidelines](SECURITY.md)
 
 Digit is [MIT licensed](LICENSE). Fonts and third-party components retain their own licenses.
