@@ -41,6 +41,7 @@ uninstall:
 	rm -f "$(SHARE)/backgrounds/digit-still.png"
 	for b in $(BINS) digit-session; do rm -f "$(BIN)/$$b"; done
 	for f in $(APPS); do rm -f "$(SHARE)/applications/dev.digit.$$f.desktop" "$(SHARE)/icons/hicolor/scalable/apps/dev.digit.$$f.svg"; done
+	rm -f "$(SHARE)/icons/hicolor/scalable/apps/dev.digit.Terminal.svg"
 	for f in $(FONT_FILES) 'ReadexPro[HEXP,wght].ttf' 'Rubik[wght].ttf'; do rm -f "$(SHARE)/fonts/digit/$$f"; done
 	if [ -d "$(SHARE)/fonts/digit" ]; then rmdir --ignore-fail-on-non-empty "$(SHARE)/fonts/digit"; fi
 	@if $(PACKAGED); then echo "The login sessions stay: they belong to Digit's package."; else $(MAKE) --no-print-directory uninstall-system; fi

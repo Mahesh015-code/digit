@@ -50,6 +50,8 @@ for app in $APPS; do
     icon=icons/hicolor/scalable/apps/dev.digit.$app.svg
     add 644 "data/$icon" "$share/$icon"
 done
+icon=icons/hicolor/scalable/apps/dev.digit.Terminal.svg
+add 644 "data/$icon" "$share/$icon"
 if [[ -n $fonts ]]; then
     while read -r sum file url; do
         add 644 "$fonts/$file" "$share/fonts/digit/$file"
