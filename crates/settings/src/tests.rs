@@ -110,6 +110,7 @@ fn settings_controls_and_dialogs() {
     // A rebuilt page must wait for allocation rather than lose its saved offset.
     let window = gtk::Window::new();
     let (page, body) = ui::page("Motion", "");
+    assert_eq!(crate::page_title(page.upcast_ref()).map(|l| l.text()).as_deref(), Some("Motion"), "the bar over the page takes its title from it");
     let switch = ui::Switch::new();
     body.append(&switch);
     window.set_child(Some(&page));

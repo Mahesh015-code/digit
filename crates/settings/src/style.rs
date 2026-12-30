@@ -26,7 +26,10 @@ entry.side-search {{ border-radius: var(--r-ctl); background: @d_card; padding: 
 .controls button.ctl.close:hover {{ background: mix(@d_base, {risk}, 0.30); color: {risk}; }}
 
 /* Tiles. */
+.page-bar .title {{ margin: 22px 0 8px 32px; }}
+.page {{ padding-top: 0; }}
 .title + .deck {{ margin-top: 12px; }}
+.page > .deck:first-child {{ margin-top: 8px; }}
 .glyph {{ font-size: 22px; min-width: 24px; }}
 .deck > .row, .deck > .block {{ background: @d_card; border-radius: var(--r-pop); transition: background-color 220ms cubic-bezier(0.2, 0, 0, 1), transform 260ms cubic-bezier(0.05, 0.7, 0.1, 1), opacity 220ms ease; }}
 .deck > .row {{ padding: calc(var(--row-y) - 1px) 16px; min-height: 44px; }}

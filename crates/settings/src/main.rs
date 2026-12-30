@@ -420,6 +420,12 @@ fn watch(window: &gtk::ApplicationWindow) {
     kit::tag::set(window, "digit-watch", monitor);
 }
 
+/// The title a page made by `ui::page` starts with.
+fn page_title(page: &gtk::Widget) -> Option<gtk::Label> {
+    let body = page.downcast_ref::<gtk::ScrolledWindow>()?.child().and_downcast::<gtk::Viewport>()?.child()?;
+    body.first_child().and_downcast::<gtk::Label>().filter(|l| l.has_css_class("title"))
+}
+
 fn window(app: &gtk::Application) -> gtk::ApplicationWindow {
     let window = gtk::ApplicationWindow::builder().application(app).title("Settings").default_width(1080).default_height(720).build();
     window.connect_close_request(|_| {
@@ -499,14 +505,28 @@ fn window(app: &gtk::Application) -> gtk::ApplicationWindow {
     stack.set_transition_type(gtk::StackTransitionType::Crossfade);
     stack.set_transition_duration(160);
     stack.set_vexpand(true);
-    let layer = gtk::Overlay::new();
-    layer.set_child(Some(&stack));
-    LAYER.with(|l| *l.borrow_mut() = Some(layer.clone()));
+    // The page's title and the window's buttons stay above the page, which scrolls under them.
+    let title = ui::text("", "title");
+    title.set_hexpand(true);
+    title.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    let head = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+    head.add_css_class("page-bar");
+    head.append(&title);
+    head.append(&header(&window));
     let strip = gtk::WindowHandle::new();
-    strip.set_valign(gtk::Align::Start);
-    strip.set_size_request(-1, 26);
-    layer.add_overlay(&strip);
-    layer.add_overlay(&header(&window));
+    strip.set_child(Some(&head));
+    stack.connect_visible_child_notify(move |s| {
+        if let Some(own) = s.visible_child().and_then(|page| page_title(&page)) {
+            own.set_visible(false);
+            title.set_text(&own.text());
+        }
+    });
+    let main = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    main.append(&strip);
+    main.append(&stack);
+    let layer = gtk::Overlay::new();
+    layer.set_child(Some(&main));
+    LAYER.with(|l| *l.borrow_mut() = Some(layer.clone()));
     content.append(&layer);
     content.append(&ui::activity());
     updates::show_progress();
