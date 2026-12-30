@@ -7,7 +7,9 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 mod hypr_preview;
-pub use hypr_preview::HyprPreview;
+mod niri_preview;
+use hypr_preview::HyprPreview;
+use niri_preview::NiriPreview;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Wm {
@@ -474,7 +476,7 @@ pub fn toggle_special(name: &str) -> bool {
     hypr_dispatch(&format!("togglespecialworkspace {arg}"), &format!("hl.dsp.workspace.toggle_special({})", serde_json::to_string(&arg).unwrap_or_default()))
 }
 
-/// Where a window opened by dragging an app out of the dock goes on Hyprland: the center
+/// Where a window opened by dragging an app out of the dock goes: the center
 /// floats it, anywhere else on the screen leaves it to the workspace's layout.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Zone {
@@ -495,12 +497,66 @@ impl Zone {
 
 /// Whether an app dragged out of the dock can open where it's dropped.
 pub fn can_place() -> bool {
-    which() == Wm::Hyprland
+    matches!(which(), Wm::Hyprland | Wm::Niri)
+}
+
+/// Shows where a dropped app's window goes, from the compositor's state as the drag began.
+pub enum Preview {
+    Hypr(HyprPreview),
+    Niri(NiriPreview),
+}
+
+impl Preview {
+    /// `moving` is the window that is moved, when the drop opens no new one. `work` is the part
+    /// of the screen that windows get, which only Hyprland tells itself.
+    pub fn read(output: &str, moving: Option<u64>, work: [f64; 4]) -> Option<Self> {
+        match which() {
+            Wm::Hyprland => HyprPreview::read(output, moving).map(Self::Hypr),
+            Wm::Niri => NiriPreview::read(output, moving, work).map(Self::Niri),
+            Wm::Other => None,
+        }
+    }
+
+    pub fn rect(&self, zone: Zone, pointer: (f64, f64)) -> Option<[f64; 4]> {
+        match self {
+            Self::Hypr(p) => p.rect(zone, pointer),
+            Self::Niri(p) => p.rect(zone),
+        }
+    }
 }
 
 /// Where a floating window opened from the dock goes in the work area `[x, y, w, h]`.
-pub fn hypr_float_rect([x, y, w, h]: [f64; 4]) -> [f64; 4] {
-    [(x + w * 0.23).round(), (y + h * 0.19).round(), (w * 0.54).round(), (h * 0.62).round()]
+pub fn float_rect([x, y, w, h]: [f64; 4]) -> [f64; 4] {
+    let [fx, fy, fw, fh] = FLOAT;
+    [(x + w * fx).round(), (y + h * fy).round(), (w * fw).round(), (h * fh).round()]
+}
+
+const FLOAT: [f64; 4] = [0.23, 0.19, 0.54, 0.62];
+
+/// Moves the window `id` to the workspace shown on `output`: from any other one with `any`,
+/// else only from another screen.
+fn niri_send(id: u64, output: &str, any: bool) -> Option<()> {
+    let (windows, spaces) = (windows(), workspaces());
+    let from = windows.iter().find(|w| w.id == id)?.space;
+    let to = spaces.iter().find(|w| w.output == output && w.active)?.id;
+    let here = spaces.iter().any(|w| w.id == from && w.output == output);
+    if from != to && (any || !here) && !move_to_space(id, to) {
+        return None;
+    }
+    Some(())
+}
+
+fn niri_place(id: u64, zone: Zone) -> bool {
+    let act = |action: Value| niri(json!({ "Action": action })).is_some();
+    if zone == Zone::Tiled {
+        return act(json!({ "MoveWindowToTiling": { "id": id } }));
+    }
+    // niri takes shares of the work area as percentages.
+    let [x, y, w, h] = FLOAT.map(|f| json!({ "SetProportion": f * 100.0 }));
+    act(json!({ "MoveWindowToFloating": { "id": id } }))
+        && act(json!({ "SetWindowWidth": { "id": id, "change": w } }))
+        && act(json!({ "SetWindowHeight": { "id": id, "change": h } }))
+        && act(json!({ "MoveFloatingWindow": { "id": id, "x": x, "y": y } }))
 }
 
 fn hypr_monitor(output: &str) -> Option<Value> {
@@ -523,6 +579,9 @@ fn hypr_work_area(monitor: &Value) -> Option<[f64; 4]> {
 /// Puts the window `id` on `output`'s workspace: floating in the middle for `Zone::Float`,
 /// tiled by the layout otherwise.
 pub fn place(id: u64, zone: Zone, output: &str) -> bool {
+    if which() == Wm::Niri {
+        return niri_send(id, output, false).is_some() && niri_place(id, zone);
+    }
     if which() != Wm::Hyprland {
         return false;
     }
@@ -564,7 +623,7 @@ pub fn place(id: u64, zone: Zone, output: &str) -> bool {
 
     let Some(area) = hypr_work_area(&monitor) else { return false };
     let Some((output_x, output_y)) = monitor["x"].as_f64().zip(monitor["y"].as_f64()) else { return false };
-    let [x, y, w, h] = hypr_float_rect(area);
+    let [x, y, w, h] = float_rect(area);
     let (x, y) = ((output_x + x).round(), (output_y + y).round());
     hypr_dispatch(&format!("setfloating {address}"), &format!(r#"hl.dsp.window.float({{ action = "set", window = "{address}" }})"#))
         && hypr_dispatch(&format!("resizewindowpixel exact {w} {h},{address}"), &format!(r#"hl.dsp.window.resize({{ x = {w}, y = {h}, relative = false, window = "{address}" }})"#))
@@ -582,6 +641,9 @@ pub fn pointer_on(output: &str) -> Option<(f64, f64)> {
 
 /// Moves the window `id` to the workspace shown on `output`, then places it as `place` does.
 pub fn bring(id: u64, zone: Zone, output: &str) -> bool {
+    if which() == Wm::Niri {
+        return niri_send(id, output, true).is_some() && niri_place(id, zone) && focus(id);
+    }
     if which() != Wm::Hyprland {
         return false;
     }

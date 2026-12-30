@@ -156,7 +156,7 @@ struct Drag {
     /// Where the app opens if dropped now, out on the screen (see `kit::wm::Zone`).
     zone: Option<kit::wm::Zone>,
     /// The compositor state for this drag's preview.
-    preview: Option<Rc<OnceCell<Option<kit::wm::HyprPreview>>>>,
+    preview: Option<Rc<OnceCell<Option<kit::wm::Preview>>>>,
     /// Since when the drag's own icon shows the app, out on the screen, instead of the dock.
     away: Option<i64>,
     /// Whether a drop here, among the apps that aren't kept, takes a closed app off the dock.
@@ -1570,6 +1570,18 @@ fn aimed_at_dock(s: &State, drag: &Drag) -> bool {
     grown || (0.0..=s.geo.reserve()).contains(&c) && (start..=start + width).contains(&a)
 }
 
+/// The part of the dock's screen that windows get, beside the notch and the dock.
+fn work_area(s: &State) -> [f64; 4] {
+    let (w, h) = kit::screens::by_name(&s.output).map_or((0.0, 0.0), |m| (f64::from(m.geometry().width()), f64::from(m.geometry().height())));
+    let top = if s.app.notches.borrow().iter().any(|n| n.output() == s.output) { f64::from(s.app.reserve().max(0)) } else { 0.0 };
+    let dock = f64::from(s.reserved);
+    match s.geo.side {
+        Side::Bottom => [0.0, top, w, h - top - dock],
+        Side::Left => [dock, top, w - dock, h - top],
+        Side::Right => [0.0, top, w - dock, h - top],
+    }
+}
+
 fn begin_placement(st: &Shared, s: &mut State) {
     let preview = Rc::new(OnceCell::new());
     let Some(key) = s.drag.as_ref().map(|d| d.key.clone()) else { return };
@@ -1577,9 +1589,9 @@ fn begin_placement(st: &Shared, s: &mut State) {
     if let Some(d) = s.drag.as_mut() {
         d.preview = Some(preview.clone());
     }
-    let (weak, output) = (Rc::downgrade(st), s.output.clone());
+    let (weak, output, work) = (Rc::downgrade(st), s.output.clone(), work_area(s));
     glib::spawn_future_local(async move {
-        let _ = preview.set(gio::spawn_blocking(move || kit::wm::HyprPreview::read(&output, moving)).await.ok().flatten());
+        let _ = preview.set(gio::spawn_blocking(move || kit::wm::Preview::read(&output, moving, work)).await.ok().flatten());
         if let Some(st) = weak.upgrade() {
             let mut s = st.borrow_mut();
             if s.drag.as_ref().and_then(|d| d.preview.as_ref()).is_some_and(|p| Rc::ptr_eq(p, &preview)) {
@@ -1608,10 +1620,10 @@ fn aim(s: &mut State) -> bool {
     let (sx, sy) = to_screen(s.geo.side, d.at, (mw, mh));
     let zone = kit::wm::Zone::at(sx, sy, mw, mh);
     let preview = d.preview.as_ref().and_then(|p| p.get()).and_then(Option::as_ref);
-    // Until Hyprland's layout is read, only the floating center can be shown.
+    // Until the layout is read, only the floating center can be shown.
     let rect = zone.and_then(|z| match preview {
         Some(preview) => preview.rect(z, (sx, sy)),
-        None => (z == kit::wm::Zone::Float).then(|| kit::wm::hypr_float_rect([0.0, 0.0, mw, mh])),
+        None => (z == kit::wm::Zone::Float).then(|| kit::wm::float_rect([0.0, 0.0, mw, mh])),
     });
     // A drop opens the app only where the preview can show its tile.
     let zone = zone.filter(|_| rect.is_some());
