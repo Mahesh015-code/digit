@@ -426,6 +426,14 @@ fn page_title(page: &gtk::Widget) -> Option<gtk::Label> {
     body.first_child().and_downcast::<gtk::Label>().filter(|l| l.has_css_class("title"))
 }
 
+/// Keeps the window's width the same from page to page: how wide a page has to be depends on
+/// what's on it (a theme's name, a shortcut), so one that doesn't fit scrolls sideways instead.
+fn fit(page: &gtk::Widget) {
+    if let Some(scroll) = page.downcast_ref::<gtk::ScrolledWindow>() {
+        scroll.set_hscrollbar_policy(gtk::PolicyType::Automatic);
+    }
+}
+
 fn window(app: &gtk::Application) -> gtk::ApplicationWindow {
     let window = gtk::ApplicationWindow::builder().application(app).title("Settings").default_width(1080).default_height(720).build();
     window.connect_close_request(|_| {
@@ -501,6 +509,8 @@ fn window(app: &gtk::Application) -> gtk::ApplicationWindow {
     side.append(&pages);
     let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
     content.set_hexpand(true);
+    // Room for the pages as they usually are; a wider one doesn't widen the window (see `fit`).
+    content.set_size_request(672, -1);
     let stack = gtk::Stack::new();
     stack.set_transition_type(gtk::StackTransitionType::Crossfade);
     stack.set_transition_duration(160);
@@ -516,7 +526,9 @@ fn window(app: &gtk::Application) -> gtk::ApplicationWindow {
     let strip = gtk::WindowHandle::new();
     strip.set_child(Some(&head));
     stack.connect_visible_child_notify(move |s| {
-        if let Some(own) = s.visible_child().and_then(|page| page_title(&page)) {
+        let Some(page) = s.visible_child() else { return };
+        fit(&page);
+        if let Some(own) = page_title(&page) {
             own.set_visible(false);
             title.set_text(&own.text());
         }

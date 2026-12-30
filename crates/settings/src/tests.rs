@@ -111,6 +111,12 @@ fn settings_controls_and_dialogs() {
     let window = gtk::Window::new();
     let (page, body) = ui::page("Motion", "");
     assert_eq!(crate::page_title(page.upcast_ref()).map(|l| l.text()).as_deref(), Some("Motion"), "the bar over the page takes its title from it");
+    let wide = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    wide.set_size_request(2000, -1);
+    body.append(&wide);
+    crate::fit(page.upcast_ref());
+    assert!(page.measure(gtk::Orientation::Horizontal, -1).0 < 200, "a wide page must not widen the window");
+    body.remove(&wide);
     let switch = ui::Switch::new();
     body.append(&switch);
     window.set_child(Some(&page));
