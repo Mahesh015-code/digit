@@ -1,4 +1,4 @@
-use super::{Zone, hex, hypr_float_rect, hypr_json, hypr_monitor, hypr_work_area};
+use super::{Zone, hex, float_rect, hypr_json, hypr_monitor, hypr_work_area};
 use serde_json::Value;
 
 type Rect = [f64; 4];
@@ -165,7 +165,7 @@ impl HyprPreview {
 
     pub fn rect(&self, zone: Zone, pointer: Point) -> Option<Rect> {
         if zone == Zone::Float {
-            return Some(hypr_float_rect(self.work));
+            return Some(float_rect(self.work));
         }
         let area = self.tiled;
         let rect = match &self.layout {

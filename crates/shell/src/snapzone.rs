@@ -82,10 +82,6 @@ pub fn show(app: &Rc<App>, output: &str, rect: [f64; 4]) {
         let shape = draw::round(x, y, w, h, RADIUS * app.round());
         s.push_rounded_clip(&shape);
         s.append_color(&pal.accent.alpha(0.22 * opacity).rgba(), shape.bounds());
-        // A titlebar's band, so the area reads as the window that will open there.
-        s.append_color(&pal.ink_main.alpha(0.13 * opacity).rgba(), &gtk::graphene::Rect::new(
-            x as f32, y as f32, w as f32, (h / 4.0).min(28.0) as f32,
-        ));
         s.pop();
     });
     ZONE.with(|z| *z.borrow_mut() = Some(zone.clone()));

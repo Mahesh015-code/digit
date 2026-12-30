@@ -238,7 +238,7 @@ fn control(icon: &str, kind: &str) -> gtk::Button {
     b
 }
 
-fn header(window: &gtk::ApplicationWindow) -> gtk::Widget {
+fn header(window: &gtk::ApplicationWindow, layer: &gtk::Overlay) -> gtk::Widget {
     let bar = gtk::Box::new(gtk::Orientation::Horizontal, 4);
     bar.add_css_class("controls");
     bar.set_halign(gtk::Align::End);
@@ -271,6 +271,34 @@ fn header(window: &gtk::ApplicationWindow) -> gtk::Widget {
     });
     let w = window.clone();
     close.connect_clicked(move |_| w.close());
+    if !kit::setup::installed() {
+        let warning = gtk::Label::new(Some("!"));
+        warning.add_css_class("session-warning");
+        warning.set_valign(gtk::Align::Center);
+        warning.set_margin_end(6);
+        let session = kit::setup::kind().map_or("a Digit session".to_string(), |kind| format!("“{} with Digit”", kind.name()));
+        let message = format!("You’re not in a Digit session.\nShell changes apply immediately. To use your saved shortcuts, window rules and display settings, choose {session} at login.");
+        // Keep the hint inside Settings, including on layer-shell surfaces.
+        warning.set_can_target(true);
+        let hint = gtk::Label::new(Some(&message));
+        hint.add_css_class("session-hint");
+        hint.set_halign(gtk::Align::End);
+        hint.set_valign(gtk::Align::Start);
+        hint.set_margin_top(56);
+        hint.set_margin_end(16);
+        hint.set_wrap(true);
+        hint.set_max_width_chars(42);
+        hint.set_can_target(false);
+        hint.set_visible(false);
+        layer.add_overlay(&hint);
+        let hover = gtk::EventControllerMotion::new();
+        let show = hint.clone();
+        hover.connect_enter(move |_, _, _| show.set_visible(true));
+        hover.connect_leave(move |_| hint.set_visible(false));
+        warning.add_controller(hover);
+        warning.update_property(&[gtk::accessible::Property::Label(&message)]);
+        bar.append(&warning);
+    }
     // An overlay can't be minimized or maximized; it only closes.
     if !gtk4_layer_shell::LayerShell::is_layer_window(window) {
         bar.append(&min);
@@ -420,6 +448,20 @@ fn watch(window: &gtk::ApplicationWindow) {
     kit::tag::set(window, "digit-watch", monitor);
 }
 
+/// The title a page made by `ui::page` starts with.
+fn page_title(page: &gtk::Widget) -> Option<gtk::Label> {
+    let body = page.downcast_ref::<gtk::ScrolledWindow>()?.child().and_downcast::<gtk::Viewport>()?.child()?;
+    body.first_child().and_downcast::<gtk::Label>().filter(|l| l.has_css_class("title"))
+}
+
+/// Keeps the window's width the same from page to page: how wide a page has to be depends on
+/// what's on it (a theme's name, a shortcut), so one that doesn't fit scrolls sideways instead.
+fn fit(page: &gtk::Widget) {
+    if let Some(scroll) = page.downcast_ref::<gtk::ScrolledWindow>() {
+        scroll.set_hscrollbar_policy(gtk::PolicyType::Automatic);
+    }
+}
+
 fn window(app: &gtk::Application) -> gtk::ApplicationWindow {
     let window = gtk::ApplicationWindow::builder().application(app).title("Settings").default_width(1080).default_height(720).build();
     window.connect_close_request(|_| {
@@ -495,18 +537,36 @@ fn window(app: &gtk::Application) -> gtk::ApplicationWindow {
     side.append(&pages);
     let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
     content.set_hexpand(true);
+    // Room for the pages as they usually are; a wider one doesn't widen the window (see `fit`).
+    content.set_size_request(672, -1);
     let stack = gtk::Stack::new();
     stack.set_transition_type(gtk::StackTransitionType::Crossfade);
     stack.set_transition_duration(160);
     stack.set_vexpand(true);
+    // The page's title and the window's buttons stay above the page, which scrolls under them.
+    let title = ui::text("", "title");
+    title.set_hexpand(true);
+    title.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    let head = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+    head.add_css_class("page-bar");
+    head.append(&title);
     let layer = gtk::Overlay::new();
-    layer.set_child(Some(&stack));
-    LAYER.with(|l| *l.borrow_mut() = Some(layer.clone()));
+    head.append(&header(&window, &layer));
     let strip = gtk::WindowHandle::new();
-    strip.set_valign(gtk::Align::Start);
-    strip.set_size_request(-1, 26);
-    layer.add_overlay(&strip);
-    layer.add_overlay(&header(&window));
+    strip.set_child(Some(&head));
+    stack.connect_visible_child_notify(move |s| {
+        let Some(page) = s.visible_child() else { return };
+        fit(&page);
+        if let Some(own) = page_title(&page) {
+            own.set_visible(false);
+            title.set_text(&own.text());
+        }
+    });
+    let main = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    main.append(&strip);
+    main.append(&stack);
+    layer.set_child(Some(&main));
+    LAYER.with(|l| *l.borrow_mut() = Some(layer.clone()));
     content.append(&layer);
     content.append(&ui::activity());
     updates::show_progress();

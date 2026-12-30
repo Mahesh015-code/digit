@@ -33,21 +33,57 @@ fn settings_controls_and_dialogs() {
         std::fs::create_dir_all(&bin).unwrap();
         std::fs::write(bin.join("digit"), "#!/bin/sh\nexit 1\n").unwrap();
         std::fs::set_permissions(bin.join("digit"), std::fs::Permissions::from_mode(0o755)).unwrap();
-        let status = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "tests::settings_controls_and_dialogs", "--nocapture"])
+        let mut cmd = std::process::Command::new(std::env::current_exe().unwrap());
+        cmd.args(["--exact", "tests::settings_controls_and_dialogs", "--nocapture"])
             .env("DIGIT_SETTINGS_UI_TEST", "1")
+            .env_remove("DIGIT_SESSION")
+            .env_remove("DESKTOP_SESSION")
+            .env_remove("XDG_SESSION_DESKTOP")
+            .env_remove("NIRI_CONFIG")
+            .env_remove("HYPRLAND_INSTANCE_SIGNATURE")
+            .env("NIRI_SOCKET", dir.join("unused-socket"))
             .env("XDG_CONFIG_HOME", dir.join("config"))
             .env("XDG_STATE_HOME", dir.join("state"))
             .env("XDG_CACHE_HOME", dir.join("cache"))
-            .env("PATH", format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default()))
-            .status().unwrap();
+            .env("PATH", format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default()));
+        let foreign = cmd.status().unwrap();
+        let own = cmd.env("DIGIT_SESSION", "niri").status().unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
-        assert!(status.success());
+        assert!(foreign.success() && own.success());
         return;
     }
     if let Err(e) = gtk::init() {
         eprintln!("Skipping GTK checks without a display: {e}");
         return;
+    }
+    // A foreign session gets one hover warning, never a page that blocks edits.
+    let window = gtk::ApplicationWindow::default();
+    let header_layer = gtk::Overlay::new();
+    let controls = crate::header(&window, &header_layer);
+    header_layer.set_child(Some(&controls));
+    window.set_child(Some(&header_layer));
+    let warning = controls.first_child().unwrap();
+    if std::env::var_os("DIGIT_SESSION").is_some() {
+        assert!(warning.has_css_class("ctl"));
+        assert!(!widgets(&controls).iter().any(|w| w.has_css_class("session-warning")));
+        window.destroy();
+        return;
+    }
+    assert!(warning.has_css_class("session-warning"));
+    let hint = header_layer.last_child().unwrap().downcast::<gtk::Label>().unwrap();
+    assert!(hint.text().contains("choose “niri with Digit” at login"));
+    assert!(warning.can_target() && !hint.can_target());
+    let motion = warning.observe_controllers().iter::<glib::Object>()
+        .find_map(|c| c.ok()?.downcast::<gtk::EventControllerMotion>().ok()).unwrap();
+    assert!(!hint.get_visible());
+    motion.emit_by_name::<()>("enter", &[&5.0_f64, &5.0_f64]);
+    assert!(hint.get_visible());
+    motion.emit_by_name::<()>("leave", &[]);
+    assert!(!hint.get_visible());
+    assert!(warning.next_sibling().unwrap().has_css_class("ctl"));
+    window.destroy();
+    for (page, control) in [(crate::compositor::build(), "Border width"), (crate::keyboard::build(), "Typing"), (crate::rules::build(), "New rule")] {
+        assert!(widgets(&page).iter().filter_map(|w| w.downcast_ref::<gtk::Label>()).any(|l| l.text() == control), "{control}");
     }
     // A custom scale is only staged after accepting the preview.
     for accept in [false, true] {
@@ -110,6 +146,13 @@ fn settings_controls_and_dialogs() {
     // A rebuilt page must wait for allocation rather than lose its saved offset.
     let window = gtk::Window::new();
     let (page, body) = ui::page("Motion", "");
+    assert_eq!(crate::page_title(page.upcast_ref()).map(|l| l.text()).as_deref(), Some("Motion"), "the bar over the page takes its title from it");
+    let wide = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    wide.set_size_request(2000, -1);
+    body.append(&wide);
+    crate::fit(page.upcast_ref());
+    assert!(page.measure(gtk::Orientation::Horizontal, -1).0 < 200, "a wide page must not widen the window");
+    body.remove(&wide);
     let switch = ui::Switch::new();
     body.append(&switch);
     window.set_child(Some(&page));
@@ -238,7 +281,7 @@ fn settings_controls_and_dialogs() {
     }
     // Accent swatches wrap as a group and never stretch into pills.
     let css = gtk::CssProvider::new();
-    css.load_from_string(&kit::style::css());
+    css.load_from_string(&crate::style::css());
     let display = gtk::gdk::Display::default().unwrap();
     gtk::style_context_add_provider_for_display(&display, &css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
     let colors = ui::card();
@@ -316,6 +359,12 @@ fn settings_controls_and_dialogs() {
     assert_eq!(entry.text(), folder);
     assert!(!entry.has_css_class("error"));
     assert_eq!(saved.borrow().last(), Some(&folder));
+    // Saving in a pause while typing leaves the caret and a space typed last alone.
+    entry.set_text("/my new ");
+    entry.set_position(3);
+    entry.emit_activate();
+    assert_eq!((entry.text().as_str(), entry.position()), ("/my new ", 3));
+    assert_eq!(saved.borrow().last().map(String::as_str), Some("/my new"));
 
     for (mode, warmth, hours) in [("off", false, false), ("sunset", true, false), ("schedule", true, true), ("always", true, false)] {
         let body = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -499,6 +548,23 @@ fn settings_controls_and_dialogs() {
     assert!(icon.is_sensitive());
     assert!(!icon.is_active());
     assert!(logo_row.is_sensitive());
+
+    // Solid sides takes the backdrop's place, and the full-width bar has no sides to be solid.
+    let row_of = |title: &str| widgets(&notch_page).into_iter().filter_map(|w| w.downcast::<gtk::Label>().ok()).find(|l| l.text() == title && l.has_css_class("name")).unwrap().parent().unwrap().parent().unwrap();
+    let style = |name: &str| widgets(&notch_page).into_iter().filter_map(|w| w.downcast::<gtk::Label>().ok()).filter(|l| l.text() == name).find_map(|l| l.ancestor(gtk::ToggleButton::static_type()).and_downcast::<gtk::ToggleButton>()).unwrap();
+    let (solid_row, backdrop) = (row_of("Solid sides"), row_of("Menu bar backdrop"));
+    let solid = widgets(&solid_row).into_iter().find_map(|w| w.downcast::<ui::Switch>().ok()).unwrap();
+    assert!(!solid.is_active() && solid_row.is_sensitive() && backdrop.is_sensitive());
+    solid.set_active(true);
+    assert!(prefs::get_bool(&prefs::read(), "menubar_solid", false));
+    assert!(!backdrop.is_sensitive());
+    style("Bar").set_active(true);
+    assert_eq!(prefs::get_str(&prefs::read(), "notch_style", ""), "bar");
+    assert!(!solid_row.is_sensitive() && solid.is_active(), "it keeps its choice for when it matters again");
+    style("Notch").set_active(true);
+    assert!(solid_row.is_sensitive() && !backdrop.is_sensitive());
+    solid.set_active(false);
+    assert!(backdrop.is_sensitive());
 
     // The hot corners are four buttons on a picture of a screen, top left first; each opens a menu.
     let desktop_page = desktop::build("desktop", "Desktop", "");

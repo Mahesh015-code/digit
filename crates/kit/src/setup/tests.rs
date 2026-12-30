@@ -5,6 +5,11 @@ use std::process::Command;
 // GLib caches XDG paths. Each case runs in its own process, with the environment set
 // before any GLib calls; other tests can run in parallel without environment mutation.
 fn isolated(name: &str, session: Option<&str>, check: impl FnOnce(&Path)) {
+    let kind = if session == Some("hyprland") { Kind::Hyprland } else { Kind::Niri };
+    isolated_on(name, kind, session, check)
+}
+
+fn isolated_on(name: &str, kind: Kind, session: Option<&str>, check: impl FnOnce(&Path)) {
     if std::env::var("DIGIT_SESSION_TEST").as_deref() == Ok(name) {
         check(&gtk::glib::user_config_dir());
         return;
@@ -16,13 +21,21 @@ fn isolated(name: &str, session: Option<&str>, check: impl FnOnce(&Path)) {
         .env("DIGIT_SESSION_TEST", name)
         .env("XDG_CONFIG_HOME", &root)
         .env("XDG_CACHE_HOME", root.join("cache"))
+        .env("XDG_RUNTIME_DIR", &root)
+        .env("PATH", format!("{}:{}", root.join("bin").display(), std::env::var("PATH").unwrap_or_default()))
         .env("GSETTINGS_BACKEND", "memory")
         .env_remove("DBUS_SESSION_BUS_ADDRESS")
         .env("NIRI_SOCKET", root.join("unused-socket"))
         .env_remove("HYPRLAND_INSTANCE_SIGNATURE")
         .env_remove("DIGIT_SESSION")
+        .env_remove("DESKTOP_SESSION")
+        .env_remove("XDG_SESSION_DESKTOP")
+        .env_remove("NIRI_CONFIG")
         .env_remove("DISPLAY")
         .env_remove("WAYLAND_DISPLAY");
+    if kind == Kind::Hyprland {
+        cmd.env_remove("NIRI_SOCKET").env("HYPRLAND_INSTANCE_SIGNATURE", "unused-socket");
+    }
     if let Some(session) = session {
         cmd.env("DIGIT_SESSION", session);
     }
@@ -274,4 +287,43 @@ fn invalid_preferences_without_backup_keep_the_session_and_displays() {
             assert!(fs::read_to_string(base).unwrap().contains("qt6ct"));
         }
     });
+}
+
+fn fake_command(root: &Path, name: &str, body: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    let bin = root.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let path = bin.join(name);
+    std::fs::write(&path, format!("#!/bin/sh\nset -eu\n{body}\n")).unwrap();
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700)).unwrap();
+}
+
+#[test]
+fn foreign_hyprland_saves_only_for_the_next_digit_login() {
+    isolated_on("foreign_hyprland_saves_only_for_the_next_digit_login", Kind::Hyprland, None, check_deferred_settings);
+}
+
+#[test]
+fn foreign_niri_saves_only_for_the_next_digit_login() {
+    isolated_on("foreign_niri_saves_only_for_the_next_digit_login", Kind::Niri, None, check_deferred_settings);
+}
+
+fn check_deferred_settings(root: &Path) {
+    for command in ["hyprctl", "niri", "xrandr"] {
+        fake_command(root, command, r#"touch "$XDG_RUNTIME_DIR/called"; exit 1"#);
+    }
+    crate::prefs::set("hypr_gaps_in", 9.into()).unwrap();
+    crate::keybinds::set_custom(&[("SUPER + F10".into(), "echo test".into(), "My command".into())]).unwrap();
+    apply().unwrap();
+    assert!(!sync_all().unwrap());
+    assert!(!root.join("called").exists());
+    assert!(!root.join("digit/hyprland").exists() && !root.join("digit/niri").exists());
+    let (wm, file, gaps, ext) = match super::kind().unwrap() {
+        Kind::Hyprland => ("hyprland", "digit-decorations.lua", "gaps_in = 9", "lua"),
+        Kind::Niri => ("niri", "digit-compositor.kdl", "gaps 18", "kdl"),
+    };
+    prepare(wm).unwrap();
+    let dir = root.join("digit").join(wm).join("digit");
+    assert!(std::fs::read_to_string(dir.join(file)).unwrap().contains(gaps));
+    assert!(std::fs::read_to_string(dir.join(format!("digit-keybinds.{ext}"))).unwrap().contains("echo test"));
 }

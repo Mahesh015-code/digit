@@ -24,10 +24,10 @@ pub fn dir() -> PathBuf {
 
 /// Whether this is the niri with Digit session.
 pub fn installed() -> bool {
-    std::env::var("DIGIT_SESSION").as_deref() == Ok("niri")
+    crate::setup::session::owns(crate::setup::Kind::Niri)
 }
 
-fn kdl_str(s: &str) -> String {
+pub fn kdl_str(s: &str) -> String {
     let mut out = String::from("\"");
     for c in s.chars() {
         match c {

@@ -59,6 +59,18 @@ pub fn serve(app: &Rc<App>) {
     });
 }
 
+/// What digit keeps windows off the top and bottom of each screen, which niri doesn't tell:
+/// digit-snap places the windows from it.
+fn reserved(app: &App) -> serde_json::Map<String, serde_json::Value> {
+    let notches = app.notches.borrow();
+    kit::screens::all().iter().map(|m| {
+        let name = kit::screens::name(m);
+        let top = if notches.iter().any(|n| n.output() == name) { app.zone().max(0) } else { 0 };
+        let bottom = crate::dock::room(&name)[2];
+        (name, serde_json::json!([top, bottom]))
+    }).collect()
+}
+
 const REQUEST_MAX: usize = 64 * 1024;
 
 fn request_line(bytes: &[u8]) -> Result<Option<String>, ()> {
@@ -457,6 +469,7 @@ async fn handle(app: &Rc<App>, words: &[String]) -> String {
                 "lock_state": crate::lock::status(),
                 "compositor": kit::wm::name(),
                 "recorder": crate::gsr::describe(),
+                "reserved": reserved(app),
             })
             .to_string()
         }

@@ -6,15 +6,11 @@ use std::rc::Rc;
 
 pub fn build() -> gtk::Widget {
     let (scroll, body) = ui::page("Keyboard", "Click a shortcut to record new keys, use the scroll wheel or turn it off.");
-    let Some(kind) = kit::setup::kind() else {
+    if kit::setup::kind().is_none() {
         let card = ui::card();
         let (row, _) = ui::row(Some("warning"), "digit can't set shortcuts on this compositor", "digit manages its shortcuts on Hyprland and niri. Bind digit's commands, such as \"digitctl key launcher\", in your compositor's own config");
         card.append(&row);
         body.append(&card);
-        return scroll.upcast();
-    };
-    if !kit::setup::installed() {
-        crate::desktop::session_notice(&body, kind);
         return scroll.upcast();
     }
     crate::compositor::typing(&body);

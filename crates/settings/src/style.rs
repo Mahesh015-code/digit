@@ -21,12 +21,17 @@ entry.side-search {{ border-radius: var(--r-ctl); background: @d_card; padding: 
 .heading {{ font-size: 14px; color: {main}; margin: 20px 4px 10px 4px; }}
 .heading.inset {{ margin: 12px 16px 2px 16px; }}
 .controls {{ margin: 16px 16px 0 0; }}
+.controls .session-warning {{ background: {yellow}; color: #211b06; min-width: 20px; min-height: 20px; border-radius: 999px; font-size: 14px; font-weight: 800; }}
+.session-hint {{ background: @d_pop; color: {main}; border-radius: var(--r-ctl); padding: 8px 12px; font-size: 12px; box-shadow: 0 2px 8px alpha(black, 0.2), 0 0 0 1px alpha({main}, 0.08); }}
 .controls button.ctl {{ background: {orb}; color: {main}; min-width: 34px; min-height: 34px; }}
 .controls button.ctl:hover {{ background: mix(@d_base, {main}, 0.17); }}
 .controls button.ctl.close:hover {{ background: mix(@d_base, {risk}, 0.30); color: {risk}; }}
 
 /* Tiles. */
+.page-bar .title {{ margin: 22px 0 8px 32px; }}
+.page {{ padding-top: 0; }}
 .title + .deck {{ margin-top: 12px; }}
+.page > .deck:first-child {{ margin-top: 8px; }}
 .glyph {{ font-size: 22px; min-width: 24px; }}
 .deck > .row, .deck > .block {{ background: @d_card; border-radius: var(--r-pop); transition: background-color 220ms cubic-bezier(0.2, 0, 0, 1), transform 260ms cubic-bezier(0.05, 0.7, 0.1, 1), opacity 220ms ease; }}
 .deck > .row {{ padding: calc(var(--row-y) - 1px) 16px; min-height: 44px; }}
@@ -61,6 +66,7 @@ entry.side-search {{ border-radius: var(--r-ctl); background: @d_card; padding: 
 .deck scale:hover slider, .card scale:hover slider {{ min-width: 18px; min-height: 18px; margin: -6px; }}
 .deck entry, .card entry {{ background: alpha({main}, 0.07); color: {main}; border: none; box-shadow: none; border-radius: var(--r-ctl); padding: 5px 14px; min-height: 24px; }}
 "#,
+        yellow = kit::palette::YELLOW.rgba(),
         risk = i.risk
     )
 }

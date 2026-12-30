@@ -134,6 +134,13 @@ touched, and your normal Hyprland or niri session keeps working as before. Your 
 lines go in `user.lua` or `user.kdl` in that folder: they load last and Digit never
 overwrites them.
 
+If you start Digit inside a regular Hyprland or niri session, Settings shows a
+yellow exclamation mark beside the window buttons. Hover over it for details.
+Shell settings such as wallpaper and dock appearance take effect immediately.
+Digit saves compositor settings, including shortcuts, window rules and display
+layouts, for your next login to the corresponding Digit session. Your current
+compositor keeps its own settings.
+
 ## Uninstalling
 
 **AUR:** `sudo pacman -R digit-git`

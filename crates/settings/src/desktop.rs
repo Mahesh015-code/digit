@@ -11,6 +11,7 @@ pub(crate) fn save(key: &str, value: toml::Value) -> bool {
 
 /// Regenerates digit's part of the compositor config in the background.
 fn apply_compositor() {
+    if !kit::setup::installed() { return; }
     glib::spawn_future_local(async {
         match gio::spawn_blocking(kit::setup::apply).await {
             Ok(Ok(())) => {},
@@ -109,10 +110,20 @@ pub(crate) fn accent_swatches(card: &gtk::Box, current: &str, inherit: bool, pic
     card.append(&row);
 }
 
+/// Whether the notch and the menu bar are one bar.
+fn one_piece() -> bool {
+    prefs::get_str(&prefs::read(), "notch_style", "island") == "bar"
+}
+
 /// One row state for all controls owned by a reduction master.
 pub(crate) fn controlled(key: &str) -> Option<&'static str> {
     let still = !prefs::get_bool(&prefs::read(), "compositor_motion", true);
     controlled_in(key, kit::motion::reduced(), kit::effects::reduced(), still)
+        .or_else(|| match key {
+            kit::barhide::SOLID if one_piece() => Some("The Bar style is one piece already"),
+            "menubar_look" if !one_piece() && prefs::get_bool(&prefs::read(), kit::barhide::SOLID, false) => Some("Off while Solid sides is on"),
+            _ => None,
+        })
         .or_else(|| (key == "intro_sound" && !prefs::get_bool(&prefs::read(), "intro", true)).then_some("Off while Startup animation is off"))
 }
 
@@ -136,7 +147,7 @@ thread_local! {
 /// Marks `row` (with subtitle `sub`) as turned off while a reduction master owns `key`, and keeps
 /// it following later changes.
 pub(crate) fn controlled_row(row: &gtk::Box, key: &'static str, sub: &str) {
-    if controlled_in(key, true, true, true).is_none() { return; }
+    if key != kit::barhide::SOLID && controlled_in(key, true, true, true).is_none() { return; }
     CONTROLLED.with(|c| {
         let mut c = c.borrow_mut();
         c.retain(|(w, _, _)| w.upgrade().is_some());
@@ -653,11 +664,6 @@ fn free_windows() -> bool {
 }
 
 fn set_windows(free: bool) -> bool {
-    // digit's niri rules include this file, so writing it is enough.
-    if !kit::niriconf::installed() {
-        ui::fail("Log in to niri with Digit to change these");
-        return false;
-    }
     let file = niri_dir().join("digit-windows.kdl");
     let body = if free {
         "window-rule {\n    open-floating true\n}\n\nbinds {\n    Super+Up repeat=false { spawn \"digitctl\" \"key\" \"snap-max\"; }\n    Super+M repeat=false { spawn \"digitctl\" \"key\" \"snap-max\"; }\n    Super+Down repeat=false { spawn \"digitctl\" \"key\" \"snap-restore\"; }\n    Super+Left repeat=false { spawn \"digitctl\" \"key\" \"snap-left\"; }\n    Super+Right repeat=false { spawn \"digitctl\" \"key\" \"snap-right\"; }\n}\n"
@@ -667,6 +673,10 @@ fn set_windows(free: bool) -> bool {
     if kit::atomic::write(&file, body).is_err() {
         ui::fail("Could not write the window mode");
         return false;
+    }
+    if !kit::niriconf::installed() {
+        ui::done("Saved for your next niri with Digit session");
+        return true;
     }
     glib::spawn_future_local(async move {
         glib::timeout_future(Duration::from_millis(400)).await;
@@ -1123,7 +1133,7 @@ fn dock(body: &gtk::Box, t: &toml::Table) {
     slider(&dock, "photo_size_select_small", "Icon size", "", "dock_size", (32.0, 80.0, 2.0), prefs::get_f64(&t, "dock_size", 50.0), 50.0, 0);
     slider(&dock, "zoom_in", "Magnification", "1.0 turns it off", "dock_magnify", (1.0, 2.0, 0.05), prefs::get_f64(&t, "dock_magnify", 1.5), 1.5, 2);
     toggle(&dock, "apps", "Show running apps", "", "dock_running", prefs::get_bool(&t, "dock_running", true));
-    let detail = if kit::wm::can_place() { "Opens it there or moves its window, instead of removing it" } else { "Available on Hyprland" };
+    let detail = if kit::wm::can_place() { "Opens it there or moves its window, instead of removing it" } else { "Available on Hyprland and niri" };
     toggle(&dock, "open_with", "Drag to open", detail, "dock_drag_to_open", prefs::get_bool(t, "dock_drag_to_open", false)).set_sensitive(kit::wm::can_place());
     // The Trash, and a hidden dock sliding in while something flies to it, as one choice.
     {
@@ -1188,13 +1198,6 @@ fn dock_icons(style: &'static str, apps: &[(String, gio::Icon)]) -> gtk::Widget 
     row.upcast()
 }
 
-pub fn session_notice(body: &gtk::Box, kind: kit::setup::Kind) {
-    let card = ui::card();
-    let (row, _) = ui::row(Some("info"), &format!("Log in to {} with Digit to change these", kind.name()), "Choose the session on your login screen");
-    card.append(&row);
-    body.append(&card);
-}
-
 fn window_buttons(body: &gtk::Box, t: &toml::Table) {
     let win = section(body, "Window buttons");
     toggle(&win, "remove", "Minimize button", "In Digit's own apps", "button_minimize", prefs::get_bool(t, "button_minimize", false));
@@ -1204,18 +1207,18 @@ fn window_buttons(body: &gtk::Box, t: &toml::Table) {
 
 pub fn session(body: &gtk::Box, _: &toml::Table) {
     let Some(kind) = kit::setup::kind() else { return };
-    if !kit::setup::installed() {
-        session_notice(body, kind);
-        return;
-    }
+    let own = kit::setup::installed();
+    if !own && kind != kit::setup::Kind::Niri { return; }
     let win = section(body, "Session");
-    let user = match kind {
-        kit::setup::Kind::Hyprland => "~/.config/digit/hyprland/user.lua",
-        kit::setup::Kind::Niri => "~/.config/digit/niri/user.kdl",
-    };
-    let (row, _) = ui::row(Some("tune"), &format!("{} with Digit", kind.name()), &format!("Your additions in {user} load last"));
-    win.append(&row);
-    if kit::setup::kind() == Some(kit::setup::Kind::Niri) {
+    if own {
+        let user = match kind {
+            kit::setup::Kind::Hyprland => "~/.config/digit/hyprland/user.lua",
+            kit::setup::Kind::Niri => "~/.config/digit/niri/user.kdl",
+        };
+        let (row, _) = ui::row(Some("tune"), &format!("{} with Digit", kind.name()), &format!("Your additions in {user} load last"));
+        win.append(&row);
+    }
+    if kind == kit::setup::Kind::Niri {
         let (row, end) = ui::row(Some("select_window"), "Window placement", "Free: windows float side by side");
         let modes = ["Tiling columns", "Free placement"];
         let pick = kit::ui::dropdown(&modes, 0);
@@ -1255,7 +1258,11 @@ fn notch(body: &gtk::Box, t: &toml::Table) {
             (*name, picture.upcast())
         })
         .collect();
-    tiles(&notch, "toolbar", "Style", "", items, at, |i| save("notch_style", toml::Value::String(STYLES[i].0.into())));
+    tiles(&notch, "toolbar", "Style", "", items, at, |i| {
+        let ok = save("notch_style", toml::Value::String(STYLES[i].0.into()));
+        refresh_controlled();
+        ok
+    });
     choice(&notch, "call", "Call activity", "A timer and waveform while an app uses the microphone", "notch_call", &[("voice", "Voice and video apps"), ("any", "Any app using the microphone"), ("off", "Off")], &prefs::get_str(&t, "notch_call", "voice"));
     let (row, end) = ui::row(Some("dashboard_customize"), "Notch layout", "Buttons, sections and tabs, and their order");
     let edit = ui::button("Edit…", "");
@@ -1311,11 +1318,26 @@ fn menu_bar(body: &gtk::Box, t: &toml::Table) {
     const LOOKS: [(&str, &str); 3] = [("shadow", "Shadow"), ("glass", "Glass"), ("clear", "Clear")];
     let detail = controlled("menubar_look");
     let look = prefs::get_str(&t, "menubar_look", "shadow");
-    let look = if detail.is_some() && look == "glass" { "shadow".to_string() } else { look };
+    let look = if kit::effects::reduced() && look == "glass" { "shadow".to_string() } else { look };
     let items = LOOKS.iter().map(|(v, name)| (*name, kit::pictures::menubar_look(v).upcast())).collect();
     let backdrop = tiles(&bar, "blur_on", "Menu bar backdrop", detail.unwrap_or(""), items, LOOKS.iter().position(|l| l.0 == look).unwrap_or(0), |i| save("menubar_look", toml::Value::String(LOOKS[i].0.into())));
     controlled_row(&backdrop, "menubar_look", "");
-    choice(&bar, "visibility_off", "Hide on an empty desktop", "Until the pointer touches the top edge", "menubar_hide", &[("off", "Never"), ("bar", "Menu bar"), ("all", "Menu bar and notch")], &prefs::get_str(t, "menubar_hide", "off"));
+    const SOLID: &str = "The left and right hang from the corners like the notch. Over windows they always do";
+    let (row, end) = ui::row(Some("tab"), "Solid sides", SOLID);
+    controlled_row(&row, kit::barhide::SOLID, SOLID);
+    let solid = ui::Switch::new();
+    solid.set_valign(gtk::Align::Center);
+    ui::bind_switch(&solid, prefs::get_bool(t, kit::barhide::SOLID, false), |on| {
+        let ok = save(kit::barhide::SOLID, toml::Value::Boolean(on));
+        refresh_controlled();
+        ok
+    });
+    end.append(&solid);
+    bar.append(&row);
+    let hide = kit::barhide::Hide::read(t);
+    let when = choice(&bar, "visibility", "Visibility", "Hidden, the left, middle or right of the top edge brings that part back", kit::barhide::MODE, &kit::barhide::MODES, hide.value());
+    let what = choice(&bar, "visibility_off", "What hides", "Windows get the room when both hide. The full-width bar is one piece", kit::barhide::WHAT, &[("bar", "Menu bar"), ("all", "Menu bar and notch")], if hide.notch { "all" } else { "bar" });
+    when.enable_when(&what.row, |v| v != "on");
     logo(&bar, t);
     toggle(&bar, "widgets", "System tray icons", "Applies after digit restarts", "tray", prefs::get_bool(&t, "tray", true));
 }

@@ -30,7 +30,7 @@ const ROW: f64 = 44.0;
 const HEAD: f64 = 30.0;
 const MAX_PANEL: f64 = 448.0;
 const CARD_H: f64 = 56.0;
-/// The small round button under the clipboard list that clears it.
+/// The small button under the clipboard list that clears it.
 const CLEAR: f64 = BUBBLE;
 /// The delete button on the selected copy, and where its middle is.
 const BIN: f64 = 28.0;
@@ -546,6 +546,12 @@ pub fn show(app: &Rc<App>, text: &str) {
 
 fn rounded(x: f64, y: f64, w: f64, h: f64, r: f64) -> gsk::RoundedRect {
     gsk::RoundedRect::from_rect(graphene::Rect::new(x as f32, y as f32, w as f32, h as f32), r as f32)
+}
+
+/// The corner of a bar or button `h` high: a full pill from Rounded up, a little short of one at
+/// Subtle (0.55) and nearly square at Square.
+fn pill(h: f64, round: f64) -> f64 {
+    crate::metrics::scaled(h / 2.0 * (6.0 / 7.0) / 0.55, round, h)
 }
 
 fn slab(s: &gtk::Snapshot, shape: &gsk::RoundedRect, fill: Rgb) {
@@ -1914,7 +1920,9 @@ impl State {
         };
         let bar_w = self.layout.bar;
         let mid = PAD + BAR / 2.0;
-        slab(s, &rounded(PAD, PAD, bar_w, BAR, BAR / 2.0), pal.body);
+        let round = app.round();
+        let corner = pill(BUBBLE, round);
+        slab(s, &rounded(PAD, PAD, bar_w, BAR, corner), pal.body);
         match MODES.iter().find(|m| m.0 == self.shown) {
             Some(m) => draw::icon(s, &canvas, cfg, m.1, 24.0, true, pal.accent, PAD + 30.0, mid),
             None => draw::icon(s, &canvas, cfg, "search", 24.0, false, pal.ink_meta, PAD + 30.0, mid),
@@ -1940,9 +1948,9 @@ impl State {
                 let grow = if motion::reduced() { 0.0 } else { 1.5 * glow + give };
                 // The shadow keeps the resting size: a blurred shadow whose size changes every frame
                 // gets re-rendered by the GL renderer and flickers, so only the face grows on hover.
-                shadow(s, &rounded(x, PAD, BUBBLE, BUBBLE, BUBBLE / 2.0));
+                shadow(s, &rounded(x, PAD, BUBBLE, BUBBLE, corner));
                 let (cx, cy) = (x + BUBBLE / 2.0, PAD + BUBBLE / 2.0);
-                feel::flood(s, &rounded(x - grow, PAD - grow, BUBBLE + 2.0 * grow, BUBBLE + 2.0 * grow, BUBBLE / 2.0 + grow), pal.tile(0.09 * glow), pal.accent, lit, cx, cy);
+                feel::flood(s, &rounded(x - grow, PAD - grow, BUBBLE + 2.0 * grow, BUBBLE + 2.0 * grow, corner + grow), pal.tile(0.09 * glow), pal.accent, lit, cx, cy);
                 let ink = pal.on_accent.mix(pal.ink_main.mix(pal.ink_sec, glow), lit);
                 let size = self.feel.scale(key, feel::SMALL, now) * self.feel.icon(key, icon, now);
                 feel::scaled(s, size, cx, mid, || draw::icon(s, &canvas, cfg, icon, 24.0, on, ink, cx, mid));
@@ -1964,8 +1972,8 @@ impl State {
                 let size = self.feel.scale(Part::Clear, feel::SMALL, now);
                 let grow = if motion::reduced() { 0.0 } else { 1.5 * glow + (size - 1.0) * BUBBLE / 2.0 };
                 let (x, y) = (cx - BUBBLE / 2.0, cy - BUBBLE / 2.0);
-                shadow(s, &rounded(x, y, BUBBLE, BUBBLE, BUBBLE / 2.0));
-                face(s, &rounded(x - grow, y - grow, BUBBLE + 2.0 * grow, BUBBLE + 2.0 * grow, BUBBLE / 2.0 + grow), pal.tile(0.09 * glow));
+                shadow(s, &rounded(x, y, BUBBLE, BUBBLE, corner));
+                face(s, &rounded(x - grow, y - grow, BUBBLE + 2.0 * grow, BUBBLE + 2.0 * grow, corner + grow), pal.tile(0.09 * glow));
                 feel::scaled(s, size, cx, cy, || draw::icon(s, &canvas, cfg, "delete_sweep", 24.0, false, pal.ink_main.mix(pal.ink_sec, glow), cx, cy));
             }
         }
@@ -1981,7 +1989,7 @@ impl State {
             let x = (cx - w / 2.0).min(PAD + WIDTH - w).max(PAD);
             let y = (PAD + BAR + 10.0 - 4.0 * (1.0 - tip)).round();
             s.push_opacity(tip);
-            slab(s, &rounded(x, y, w, 28.0, 14.0), pal.body.mix(pal.ink_main, 0.94));
+            slab(s, &rounded(x, y, w, 28.0, pill(28.0, round)), pal.body.mix(pal.ink_main, 0.94));
             draw::text(s, &canvas, cfg, label, 13.0, Face::Text(520), pal.ink_main, x + 12.0, y + 14.0, lw + 2.0, pango::Alignment::Left);
             draw::text(s, &canvas, cfg, &hint, 12.0, Face::Text(420), pal.ink_meta, x + 20.0 + lw, y + 14.0, hw + 2.0, pango::Alignment::Left);
             s.pop();
@@ -2001,7 +2009,7 @@ impl State {
         let title_ink = pal.on_accent.mix(pal.ink_main, covered);
         let detail_ink = pal.on_accent.mix(pal.accent, 0.72).mix(pal.ink_meta, covered);
         let chip_ink = title_ink;
-        let sw = rounded(g.swatch.x, g.swatch.y, g.swatch.w, g.swatch.h, 8.0);
+        let sw = rounded(g.swatch.x, g.swatch.y, g.swatch.w, g.swatch.h, crate::metrics::scaled(8.0, app.round(), g.swatch.h));
         s.push_rounded_clip(&sw);
         s.append_color(&gdk::RGBA::new(c.color.r as f32, c.color.g as f32, c.color.b as f32, c.color.a as f32), sw.bounds());
         s.pop();
@@ -2023,7 +2031,7 @@ impl State {
             let key = Part::Chip(at, i);
             let label = formats.get(i).map(|f| f.0).unwrap_or("");
             feel::scaled(s, self.feel.scale(key, feel::PILL, now), r.x + r.w / 2.0, r.y + r.h / 2.0, || {
-                let chip = rounded(r.x, r.y, r.w, r.h, r.h / 2.0);
+                let chip = rounded(r.x, r.y, r.w, r.h, pill(r.h, app.round()));
                 s.push_rounded_clip(&chip);
                 s.append_color(&chip_ink.alpha(0.08 + 0.12 * self.feel.glow(key, now)).rgba(), chip.bounds());
                 s.pop();
@@ -2083,7 +2091,7 @@ impl State {
                             None
                         }
                         Look::Swatch(c) => {
-                            let r = rounded(PAD + INSET + 13.0, mid - 13.0, 26.0, 26.0, 8.0);
+                            let r = rounded(PAD + INSET + 13.0, mid - 13.0, 26.0, 26.0, crate::metrics::scaled(8.0, app.round(), 26.0));
                             s.push_rounded_clip(&r);
                             s.append_color(&gdk::RGBA::new(c.r as f32, c.g as f32, c.b as f32, c.a as f32), r.bounds());
                             s.pop();
@@ -2092,7 +2100,7 @@ impl State {
                             None
                         }
                         Look::Picture(t) => {
-                            let r = rounded(PAD + INSET + 11.0, mid - 15.0, 30.0, 30.0, 7.0);
+                            let r = rounded(PAD + INSET + 11.0, mid - 15.0, 30.0, 30.0, crate::metrics::scaled(7.0, app.round(), 30.0));
                             s.push_rounded_clip(&r);
                             let (tw, th) = (t.width().max(1) as f32, t.height().max(1) as f32);
                             let k = (30.0 / tw).max(30.0 / th);
@@ -2234,6 +2242,14 @@ glib::wrapper! {
 #[cfg(test)]
 mod tests {
     use super::{Act, Setting, find_settings};
+
+    #[test]
+    fn buttons_are_round_from_rounded_up_and_square_off_below() {
+        use super::pill;
+        assert_eq!((pill(56.0, 1.0), pill(56.0, 1.3)), (28.0, 28.0));
+        assert!((pill(56.0, 0.55) - 24.0).abs() < 1e-9);
+        assert!(pill(56.0, 0.15) < 8.0);
+    }
 
     #[test]
     fn rows_follow_the_painted_scroll_offset_and_clip() {

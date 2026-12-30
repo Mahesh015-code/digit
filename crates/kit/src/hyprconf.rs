@@ -13,7 +13,7 @@ pub fn dir() -> PathBuf {
 
 /// Whether this is the Hyprland with Digit session.
 pub fn installed() -> bool {
-    std::env::var("DIGIT_SESSION").as_deref() == Ok("hyprland")
+    crate::setup::session::owns(crate::setup::Kind::Hyprland)
 }
 
 /// Where digit's programs live, so the config can start them by full path.
@@ -21,7 +21,7 @@ pub(crate) fn bin() -> PathBuf {
     std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf)).unwrap_or_else(|| gtk::glib::home_dir().join(".local/bin"))
 }
 
-pub(crate) fn lua_str(s: &str) -> String {
+pub fn lua_str(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
     out.push('"');
     for c in s.chars() {
@@ -235,7 +235,7 @@ fn render_keybinds_with(binds: &[Bind], across: bool) -> String {
         let act = action(b, across).unwrap();
         let keys: &[&str] = if keybinds::super_alone(&b.keys) { &["Super_L", "Super_R"] } else { &[b.keys.as_str()] };
         for keys in keys {
-            out.push_str(&format!("bind({}, {act}{opts}) -- {}\n", lua_str(keys), b.label));
+            out.push_str(&format!("bind({}, {act}{opts}) -- {}\n", lua_str(keys), b.label.replace(['\r', '\n'], " ")));
         }
     }
     out

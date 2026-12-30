@@ -293,6 +293,9 @@ pub fn close() {
     let now = glib::monotonic_time();
     mm.fade.go(0.0, now, 160, motion::FAST_EFFECTS);
     mm.window.set_keyboard_mode(KeyboardMode::None);
+    if let Some(surface) = mm.window.surface() {
+        surface.set_input_region(Some(&gtk::cairo::Region::create()));
+    }
     drop(mm);
     tick(&m);
 }

@@ -22,6 +22,8 @@ const FIGURE_EDGE: f64 = 4.0;
 /// What the mark of an open special workspace adds to the row, and its glyph's size.
 const OVER: f64 = 20.0;
 const OVER_ICON: f64 = 16.0;
+/// The fillet of a side's own piece, as the notch's.
+const CARD_FILLET: f64 = 6.0;
 /// How long the active pill takes to flow to its new workspace, and how long the row stays out.
 const MORPH: i64 = 520_000;
 /// How long it stays once the pointer that brought it out has left.
@@ -45,6 +47,16 @@ pub enum Zone {
     Date,
 }
 
+/// A piece a side of the bar lies on: x, y, width and height.
+type Card = (f64, f64, f64, f64);
+
+impl Zone {
+    /// The side of the bar it's on: 0 is the left one, 1 the right.
+    pub fn side(self) -> usize {
+        usize::from(matches!(self, Zone::Status | Zone::Tray(_) | Zone::Date))
+    }
+}
+
 #[derive(Clone, Copy, Default)]
 pub struct Look {
     pub widen: f64,
@@ -57,9 +69,11 @@ pub struct Look {
     pub shadow: f64,
     pub luma: f64,
     pub blur: bool,
-    /// How far up it's drawn, out of sight while the desktop is empty.
-    pub up: f64,
-    pub hidden: bool,
+    /// How far up its left and right are drawn, and which of them are out of sight.
+    pub up: [f64; 2],
+    pub gone: [bool; 2],
+    /// How much each side lies on a piece like the notch's own, over windows.
+    pub card: [f64; 2],
     /// The shade under it lies on the wallpaper, and isn't drawn with it.
     pub shaded: bool,
     /// No window shows on the screen: the menus are the desktop's.
@@ -616,17 +630,31 @@ impl Strip {
         if !look.shaded && self.width() as f64 > imp.keep.get() + 1.0 {
             shade(s, &look, self.width() as f64, imp.header.get());
         }
-        if look.hidden {
+        if look.gone == [true; 2] {
             imp.zones.borrow_mut().clear();
             return;
         }
-        s.save();
-        if look.up > 0.0 {
+        if look.up != [0.0; 2] {
             draw::wipe(s, self.width() as f64, imp.header.get(), now);
-            s.translate(&graphene::Point::new(0.0, -look.up.round() as f32));
         }
         self.draw_bar(s, look, now);
-        s.restore();
+    }
+
+    /// The pieces the bar's left and right lie on over windows, as x, y, width and height, for
+    /// what they last had on them.
+    pub fn cards(&self) -> Option<[Card; 2]> {
+        self.imp().cards.get()
+    }
+
+    /// Draws the piece `side` of the bar lies on: another island beside a floating one, else
+    /// hanging in the screen's corner as the notch does from its edge.
+    fn draw_card(&self, s: &gtk::Snapshot, side: usize, (x, y, w, h): Card, floating: bool, round: f64, color: Rgb) {
+        if floating {
+            draw::fill(s, &draw::round(x, y, w, h, crate::metrics::scaled(h / 2.0, round, h)), color);
+        } else {
+            let corner = if side == 0 { kit::corners::Corner::TopLeft } else { kit::corners::Corner::TopRight };
+            crate::panel_corner::slab(s, corner, crate::panel_corner::Rect { x, y, w, h }, crate::metrics::scaled(14.0, round, h), CARD_FILLET, color);
+        }
     }
 
     fn draw_bar(&self, s: &gtk::Snapshot, look: Look, now: i64) {
@@ -646,15 +674,25 @@ impl Strip {
         // Over a clear bar the pills sit midway between the screen's top edge and the windows
         // below; a glass band or the bar's own slab draws an edge, and they center in that.
         let room = if app.wide() { band } else { (app.reserve() as f64 + app.prefs.borrow().edge_gap).clamp(band, band + 16.0) };
-        let space = band + (room - band) * (1.0 - look.glass) * (1.0 - t);
+        // On pieces of its own it's as high as the notch.
+        let carded = look.card[0].max(look.card[1]);
+        let space = band + (room - band) * (1.0 - look.glass) * (1.0 - t) * (1.0 - carded);
         let mid = space / 2.0;
-        let full = gtk::gsk::RoundedRect::new(graphene::Rect::new(0.0, 0.0, w as f32, space.max(band) as f32), zero, zero, zero, zero);
+        let full = gtk::gsk::RoundedRect::new(graphene::Rect::new(0.0, 0.0, w as f32, (space.max(band) + CARD_FILLET) as f32), zero, zero, zero, zero);
         let bar = menu * (1.0 - t);
         let glass = bar * look.glass;
         let clear = bar * (1.0 - look.glass);
         let dark = look.dark();
         let stop = |at: f32, c: kit::palette::Rgb| gtk::gsk::ColorStop::new(at, c.rgba());
-        if glass > 0.002 {
+        // Each side slides on its own, and as one while they go together.
+        let sides = if look.up[0] == look.up[1] && look.card[0] == look.card[1] { vec![(0.0, w, 0)] } else { vec![(0.0, (w / 2.0).round(), 0), ((w / 2.0).round(), w - (w / 2.0).round(), 1)] };
+        for (x, w, i) in sides {
+            let glass = glass * (1.0 - look.card[i]);
+            if glass <= 0.002 || look.gone[i] {
+                continue;
+            }
+            s.save();
+            s.translate(&graphene::Point::new(x as f32, -look.up[i].round() as f32));
             let tint = pal.body.alpha((if look.blur { 0.46 } else { 0.86 }) * glass);
             s.append_color(&tint.rgba(), &graphene::Rect::new(0.0, 0.0, w as f32, band as f32));
             s.append_linear_gradient(
@@ -670,14 +708,19 @@ impl Strip {
                 &graphene::Point::new(0.0, (band + 10.0) as f32),
                 &[stop(0.0, kit::palette::Rgb::new(0.0, 0.0, 0.0).alpha(0.16 * glass)), stop(1.0, kit::palette::Rgb::new(0.0, 0.0, 0.0).alpha(0.0))],
             );
+            s.restore();
         }
         let body = if t > 0.002 {
             let bw = slab + (w - slab) * t;
             let r = (radius * (1.0 - t)).max(0.0) as f32;
             let body = gtk::gsk::RoundedRect::new(graphene::Rect::new(((w - bw) / 2.0) as f32, 0.0, bw as f32, h as f32), zero, zero, graphene::Size::new(r, r), graphene::Size::new(r, r));
+            // The full-width bar goes up as one.
+            s.save();
+            s.translate(&graphene::Point::new(0.0, -look.up[0].round() as f32));
             s.push_rounded_clip(&body);
             s.append_color(&pal.body.rgba(), body.bounds());
             s.pop();
+            s.restore();
             if menu > 0.5 { full.clone() } else { body }
         } else {
             full.clone()
@@ -693,14 +736,15 @@ impl Strip {
         let white = kit::palette::Rgb::new(1.0, 1.0, 1.0);
         let night = kit::palette::Rgb::new(0.07, 0.07, 0.09);
         let top = white.mix(night, 1.0 - dark);
-        let ink_main = top.mix(pal.ink_main, 1.0 - t);
-        let ink_meta = top.alpha(0.80).mix(pal.ink_meta.mix(pal.ink_main, 0.4), 1.0 - t);
+        let ink = |side: usize| top.mix(pal.ink_main, (1.0 - t) * (1.0 - look.card[side]));
+        let ink_main = ink(0);
+        let ink_meta = top.alpha(0.80).mix(pal.ink_meta.mix(pal.ink_main, 0.4), (1.0 - t) * (1.0 - look.card[1]));
         s.push_rounded_clip(&body);
         s.push_opacity(show);
         let halo = if kit::effects::reduced() { 0.0 } else { clear * (1.0 - t) };
         let bar = s;
-        let marks = gtk::Snapshot::new();
-        let s = &marks;
+        let marks = [gtk::Snapshot::new(), gtk::Snapshot::new()];
+        let s = &marks[0];
         let cfg = &app.cfg;
         let held = imp.held.get();
         // Every pill keeps the same space from the bar's edges, above, below and at the sides,
@@ -711,6 +755,7 @@ impl Strip {
         let gap = ((space - ph) / 2.0).round();
         imp.pill_y.set((mid - ph / 2.0, mid + ph / 2.0));
         let pill = |s: &gtk::Snapshot, zone: Zone, x: f64, width: f64, inside: &dyn Fn()| {
+            let ink_main = ink(zone.side());
             let lit = (0.22 * imp.feel.on(zone, held == Some(zone), now)).max(0.14 * imp.feel.glow(zone, now));
             feel::scaled(s, imp.feel.scale(zone, feel::PILL, now), x + width / 2.0, mid, || {
                 if lit > 0.002 {
@@ -819,6 +864,7 @@ impl Strip {
                 }
             }
         }
+        let (s, ink_main) = (&marks[1], ink(1));
         let date = app.date.borrow().clone();
         let date_w = draw::width(self, cfg, &date, TEXT, Face::Text(500)).ceil();
         let mut r = w - gap;
@@ -899,13 +945,35 @@ impl Strip {
                 zones.push((zone, (r, 0.0, 30.0, reach)));
             }
         }
-        if let Some(marks) = marks.to_node() {
+        let reaches = |side: usize| zones.iter().filter(move |(z, _)| z.side() == side).map(|(_, r)| (r.0, r.0 + r.2));
+        let left = reaches(0).fold(0.0, |a: f64, r| a.max(r.1));
+        let right = reaches(1).fold(w, |a: f64, r| a.min(r.0));
+        let floating = lift > 0.0;
+        // Around the pills as far as they keep from its top and bottom.
+        let inset = (h - ph) / 2.0;
+        let cards = if floating {
+            [(gap - inset, mid - h / 2.0, left - gap + 2.0 * inset, h), (right - inset, mid - h / 2.0, w - gap - right + 2.0 * inset, h)]
+        } else {
+            [(0.0, 0.0, left + gap, band), (right - gap, 0.0, w - right + gap, band)]
+        };
+        imp.cards.set(Some(cards));
+        for (side, marks) in marks.into_iter().enumerate() {
+            let Some(marks) = marks.to_node().filter(|_| !look.gone[side]) else { continue };
+            let card = look.card[side] * (1.0 - t);
+            bar.save();
+            bar.translate(&graphene::Point::new(0.0, -look.up[side].round() as f32));
+            if card > 0.002 {
+                self.draw_card(bar, side, cards[side], floating, app.notch_round(), pal.body.alpha(pal.body.a * card));
+            }
+            let halo = halo * (1.0 - card);
             if halo > 0.02 {
                 let c = if dark > 0.5 { white.alpha(0.46 * halo) } else { kit::palette::Rgb::new(0.0, 0.0, 0.0).alpha(0.64 * halo) };
                 draw::halo(bar, &marks, c);
             }
             bar.append_node(&marks);
+            bar.restore();
         }
+        zones.retain(|(z, _)| !look.gone[z.side()]);
         bar.pop();
         bar.pop();
         if show > 0.5 {
@@ -930,6 +998,7 @@ mod imp {
         #[allow(clippy::type_complexity)]
         pub(super) follow: RefCell<Option<Box<dyn Fn(i64) -> Option<super::Look>>>>,
         pub(super) lift: Cell<f64>,
+        pub(super) cards: Cell<Option<[super::Card; 2]>>,
         pub(super) zones: RefCell<Vec<(super::Zone, (f64, f64, f64, f64))>>,
         pub(super) hot: Cell<Option<super::Zone>>,
         pub(super) held: Cell<Option<super::Zone>>,

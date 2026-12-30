@@ -148,12 +148,15 @@ pub fn pretty(app_id: &str) -> String {
 }
 
 pub fn prepare(context: &gio::AppLaunchContext) {
-    if kit::setup::installed() {
+    if kit::setup::installed() && let Some(kind) = kit::setup::kind() {
+        context.setenv("DIGIT_SESSION", kind.name().to_ascii_lowercase());
         let (theme, size) = kit::cursors::current(&crate::config::table());
         for key in ["XCURSOR_THEME", "HYPRCURSOR_THEME"] {
             if theme.is_empty() { context.unsetenv(key); } else { context.setenv(key, &theme); }
         }
         for key in ["XCURSOR_SIZE", "HYPRCURSOR_SIZE"] { context.setenv(key, size.to_string()); }
+    } else {
+        context.unsetenv("DIGIT_SESSION");
     }
     for (key, value) in crate::gpu::child_env() {
         match value {
