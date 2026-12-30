@@ -289,8 +289,6 @@ fn compose(s: &gtk::Snapshot, icon: Option<&gdk::Paintable>, look: Look, size: f
     }
     s.append_linear_gradient(&bounds, &graphene::Point::new(0.0, y0 as f32), &graphene::Point::new(0.0, (y0 + tile * 0.5) as f32), &[stop(0.0, white.alpha(0.22)), stop(1.0, white.alpha(0.0))]);
     s.pop();
-    let stroke = gsk::Stroke::new((size / 96.0).max(1.0) as f32);
-    s.append_stroke(&path, &stroke, &white.alpha(if style == Style::Light { 0.25 } else { 0.10 }).rgba());
 }
 
 /// The icon as it is, with no tile or restyling, drawn at `px` (for the screen's scale) into a
@@ -403,6 +401,25 @@ mod tests {
             assert_eq!(cache_key("app", "source", "App", style, 64, a), cache_key("app", "source", "App", style, 64, b));
         }
         assert_ne!(cache_key("app", "source", "App", Style::Tinted, 64, a), cache_key("app", "source", "App", Style::Tinted, 64, b));
+    }
+
+    #[test]
+    fn styled_icon_has_no_light_line_around_it() {
+        if !crate::alone("art::tests::styled_icon_has_no_light_line_around_it") || gtk::init().is_err() {
+            return;
+        }
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/icons/hicolor/scalable/apps/dev.digit.Terminal.svg");
+        let icon: gdk::Paintable = gtk::IconPaintable::for_file(&gtk::gio::File::for_path(&path), 64, 1).upcast();
+        let widget = gtk::DrawingArea::new();
+        for style in [Style::Light, Style::Graphite, Style::Mono, Style::Tinted] {
+            let tex = texture(&widget, "terminal", Some(&icon), "Terminal", 64.0, style, Rgb::new(0.2, 0.4, 0.8), "Sans").expect("a styled texture");
+            let (w, h) = (tex.width() as usize, tex.height() as usize);
+            let mut px = vec![0u8; w * h * 4];
+            tex.download(&mut px, w * 4);
+            let edge: Vec<u8> = (0..w / 5).map(|x| px[(h * 7 / 10 * w + x) * 4 + 1]).collect();
+            assert!(edge.is_sorted() && edge.last() > Some(&0), "{style:?}: {edge:?}");
+        }
+        forget();
     }
 
     #[test]
