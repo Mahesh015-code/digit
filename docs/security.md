@@ -137,5 +137,9 @@ And what's asked for is kept narrow:
   `.part`) in your Downloads folder.
 - When a download begins, Digit asks the compositor where the focused window and the pointer
   are, for the icon to fly from there.
+- The Download Center in Files asks the shell for this list over its socket, which only your
+  user can open. Pause, Resume and Cancel go only to the browser that reported the download.
+- The last 100 downloads that ended are remembered with name, place, size and time, in memory
+  only, until you log out or the shell restarts. **Clear** empties the list and deletes no files.
 - Nothing is saved, logged or sent. Turning **Downloads** off under Dock in Settings stops all
-  of it.
+  of it. Files then still lists unfinished files in the folder.

@@ -5,8 +5,10 @@
 //! here is saved, logged or sent.
 
 use gtk::{gio, glib, prelude::*};
+pub use kit::downloads::folder;
+use kit::downloads::{final_name, unfinished};
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -30,6 +32,11 @@ const LEFT: i64 = 300 * SECOND;
 const SETTLE: i64 = 2 * SECOND;
 /// Only a download that shows this soon after it began is told as new.
 const NEW: i64 = 5 * SECOND;
+/// How many downloads that ended are remembered.
+const PAST: usize = 100;
+/// What a job says it can do (KJob's capabilities).
+const KILLABLE: i32 = 1;
+const SUSPENDABLE: i32 = 2;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Running {
@@ -41,6 +48,8 @@ pub struct Running {
     pub speed: u64,
     pub waiting: bool,
     pub paused: bool,
+    /// Whether its browser lets it be paused, and cancelled.
+    pub can: (bool, bool),
 }
 
 impl Running {
@@ -59,6 +68,30 @@ impl Running {
 pub struct Ended {
     pub id: u64,
     pub path: Option<PathBuf>,
+}
+
+/// A download that's over, for the Download Center. Only in memory.
+#[derive(Clone, Debug, PartialEq)]
+struct Past {
+    id: u64,
+    name: String,
+    /// Where it is, unless it was cancelled.
+    path: Option<PathBuf>,
+    size: u64,
+    /// Seconds since 1970.
+    at: i64,
+}
+
+/// Adds what `ended` to `past`, the newest first. `shown` is how they were before.
+fn remember(past: &mut VecDeque<Past>, shown: &[Running], ended: &[Ended], at: i64) {
+    for e in ended {
+        let was = shown.iter().find(|r| r.id == e.id);
+        let name = e.path.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).or_else(|| was.map(|r| r.name.clone()));
+        // Cancelled before anything of it showed.
+        let Some(name) = name else { continue };
+        past.push_front(Past { id: e.id, name, path: e.path.clone(), size: was.map_or(0, |r| if e.path.is_some() { r.total.unwrap_or(r.done) } else { r.done }), at });
+    }
+    past.truncate(PAST);
 }
 
 fn left(seconds: u64) -> String {
@@ -100,27 +133,6 @@ pub fn share(list: &[Running]) -> Option<f64> {
     total(list).map(|t| (list.iter().map(|r| r.done).sum::<u64>() as f64 / t as f64).clamp(0.0, 1.0))
 }
 
-fn unfinished(path: &Path) -> bool {
-    path.extension().is_some_and(|e| e == "crdownload" || e == "part")
-}
-
-/// The name an unfinished file will have. Firefox puts eight letters before the extension
-/// ("a.Xy12Ab_9.zip.part") and keeps an empty "a.zip" beside it.
-fn final_name(path: &Path, exists: impl Fn(&Path) -> bool) -> String {
-    let stem = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-    if stem.strip_prefix("Unconfirmed ").is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit())) {
-        return "Download".into();
-    }
-    let parts: Vec<&str> = stem.split('.').collect();
-    for i in (1..parts.len()).rev().filter(|i| parts[*i].chars().count() == 8) {
-        let name = [&parts[..i], &parts[i + 1..]].concat().join(".");
-        if exists(&path.with_file_name(&name)) {
-            return name;
-        }
-    }
-    stem
-}
-
 /// A download a browser reports.
 struct Job {
     id: u64,
@@ -133,6 +145,7 @@ struct Job {
     /// When bytes last came.
     moved: i64,
     began: i64,
+    capable: i32,
     /// Told as new, or too old for it.
     told: bool,
 }
@@ -170,10 +183,10 @@ impl Track {
         self.next
     }
 
-    fn begin(&mut self, sender: &str, now: i64) -> String {
+    fn begin(&mut self, sender: &str, capable: i32, now: i64) -> String {
         let id = self.id();
         let path = format!("/org/digit/jobs/{id}");
-        self.jobs.insert(path.clone(), Job { id, sender: sender.into(), dest: None, done: 0, total: None, speed: 0, paused: false, moved: now, began: now, told: now - self.since < NEW });
+        self.jobs.insert(path.clone(), Job { id, sender: sender.into(), dest: None, done: 0, total: None, speed: 0, paused: false, moved: now, began: now, capable, told: now - self.since < NEW });
         path
     }
 
@@ -294,11 +307,11 @@ impl Track {
         let mut out: Vec<Running> = self.jobs.values().filter(|j| self.here(j)).map(|j| {
             let waiting = now - j.moved > STALL;
             let name = j.dest.as_ref().and_then(|d| d.file_name()).unwrap_or_default().to_string_lossy().into_owned();
-            Running { id: j.id, name, done: j.done, total: j.total.filter(|t| *t >= j.done), speed: if waiting || j.paused { 0 } else { j.speed }, waiting, paused: j.paused }
+            Running { id: j.id, name, done: j.done, total: j.total.filter(|t| *t >= j.done), speed: if waiting || j.paused { 0 } else { j.speed }, waiting, paused: j.paused, can: (j.capable & SUSPENDABLE != 0, j.capable & KILLABLE != 0) }
         }).collect();
         out.extend(self.files.values().filter(|f| shows(f, now)).map(|f| {
             let waiting = now - f.moved > STALL;
-            Running { id: f.id, name: f.name.clone(), done: f.size, total: None, speed: if waiting { 0 } else { f.speed as u64 }, waiting, paused: false }
+            Running { id: f.id, name: f.name.clone(), done: f.size, total: None, speed: if waiting { 0 } else { f.speed as u64 }, waiting, paused: false, can: (false, false) }
         }));
         out.sort_by_key(|r| std::cmp::Reverse(r.id));
         out
@@ -325,6 +338,23 @@ impl Track {
         new.into_iter().map(|(_, name)| name).collect()
     }
 
+    /// The job shown as `id`, who reports it and the signal to send for `verb`, when it allows that.
+    fn asked(&self, id: u64, verb: &str) -> Option<(String, String, &'static str)> {
+        let (path, j) = self.jobs.iter().find(|(_, j)| j.id == id && self.here(j))?;
+        let (signal, needs) = match verb {
+            "pause" => ("suspendRequested", SUSPENDABLE),
+            "resume" => ("resumeRequested", SUSPENDABLE),
+            "cancel" => ("cancelRequested", KILLABLE),
+            _ => return None,
+        };
+        (j.capable & needs != 0).then(|| (path.clone(), j.sender.clone(), signal))
+    }
+
+    /// The unfinished files that are still being written.
+    fn busy(&self, now: i64) -> Vec<PathBuf> {
+        self.files.iter().filter(|(_, f)| f.claimed || shows(f, now) || now - f.seen < SETTLE).map(|(p, _)| p.clone()).collect()
+    }
+
     /// Whether anything can still change without the folder saying so.
     fn live(&self, now: i64) -> bool {
         self.jobs.values().any(|j| self.here(j)) || self.files.values().any(|f| now - f.moved < if f.grows { LEFT } else { STALL })
@@ -346,6 +376,7 @@ struct Watch {
     _monitor: Option<gio::FileMonitor>,
     ticking: bool,
     shown: Vec<Running>,
+    past: VecDeque<Past>,
 }
 
 thread_local! {
@@ -354,10 +385,6 @@ thread_local! {
 
 fn with<T>(f: impl FnOnce(&mut Watch) -> T) -> Option<T> {
     WATCH.with(|w| w.borrow_mut().as_mut().map(f))
-}
-
-pub fn folder() -> PathBuf {
-    glib::user_special_dir(glib::UserDirectory::Downloads).filter(|d| *d != glib::home_dir()).unwrap_or_else(|| glib::home_dir().join("Downloads"))
 }
 
 /// Starts or stops following downloads. Stopped, nothing is watched or answered.
@@ -380,7 +407,7 @@ pub fn watch(on: bool) {
         m.connect_changed(|_, file, other, event| moved(file.path(), other.and_then(|o| o.path()), event));
     }
     let track = Track { folder, since: glib::monotonic_time(), ..Track::default() };
-    WATCH.with(|w| *w.borrow_mut() = Some(Watch { track, owner: None, conn: None, objects: HashMap::new(), senders: HashMap::new(), _monitor: monitor, ticking: false, shown: Vec::new() }));
+    WATCH.with(|w| *w.borrow_mut() = Some(Watch { track, owner: None, conn: None, objects: HashMap::new(), senders: HashMap::new(), _monitor: monitor, ticking: false, shown: Vec::new(), past: VecDeque::new() }));
     // The name only, not org.kde.kuiserver: with that one taken, KDE's own apps would leave out
     // their copy dialogs.
     let owner = gio::bus_own_name(gio::BusType::Session, SERVER, gio::BusNameOwnerFlags::ALLOW_REPLACEMENT, |conn, _| serve(conn), |_, _| {}, |_, _| {});
@@ -393,7 +420,7 @@ fn serve(conn: gio::DBusConnection) {
     let id = conn.register_object("/JobViewServer", &iface).method_call(|conn, sender, _, _, _, params, call| {
         let entry: String = params.child_value(0).get().unwrap_or_default();
         // KDE's file copies show in their own windows.
-        let path = sender.filter(|_| !entry.starts_with("org.kde.")).and_then(|s| request(&conn, s));
+        let path = sender.filter(|_| !entry.starts_with("org.kde.")).and_then(|s| request(&conn, s, params.child_value(1).get().unwrap_or(0)));
         match path.and_then(|p| glib::variant::ObjectPath::try_from(p).ok()) {
             Some(path) => call.return_value(Some(&(path,).to_variant())),
             None => call.return_dbus_error("org.freedesktop.DBus.Error.Failed", "Not followed"),
@@ -405,10 +432,10 @@ fn serve(conn: gio::DBusConnection) {
     });
 }
 
-fn request(conn: &gio::DBusConnection, sender: &str) -> Option<String> {
+fn request(conn: &gio::DBusConnection, sender: &str, capable: i32) -> Option<String> {
     let iface = gio::DBusNodeInfo::for_xml(XML).ok()?.lookup_interface("org.kde.JobViewV3")?;
     // One app doesn't get to pile up jobs.
-    let path = with(|w| (w.track.jobs.len() < 64).then(|| w.track.begin(sender, glib::monotonic_time())))??;
+    let path = with(|w| (w.track.jobs.len() < 64).then(|| w.track.begin(sender, capable, glib::monotonic_time())))??;
     let id = conn.register_object(&path, &iface).method_call(|_, sender, path, _, method, params, call| {
         let (sender, now) = (sender.unwrap_or_default(), glib::monotonic_time());
         if method == "terminate" {
@@ -457,7 +484,8 @@ fn gone(sender: &str) {
         ids.into_iter().for_each(|id| drop(conn.unregister_object(id)));
     }
     watcher.into_iter().for_each(|stop| stop());
-    tell(ended);
+    // Its files may go on by themselves, or are left behind: nobody cancelled them.
+    pass_on(ended, false);
 }
 
 fn moved(file: Option<PathBuf>, other: Option<PathBuf>, event: gio::FileMonitorEvent) {
@@ -504,10 +532,17 @@ fn partials(folder: &Path) -> Vec<(PathBuf, String, u64)> {
 
 /// Passes changes on to the dock.
 fn tell(ended: Vec<Ended>) {
+    pass_on(ended, true);
+}
+
+fn pass_on(ended: Vec<Ended>, over: bool) {
     let Some((changed, started)) = with(|w| {
         let now = glib::monotonic_time();
         let list = w.track.running(now);
         let changed = list != w.shown;
+        if over {
+            remember(&mut w.past, &w.shown, &ended, glib::real_time() / SECOND);
+        }
         w.shown = list;
         (changed, w.track.started(now))
     }) else { return };
@@ -521,6 +556,38 @@ fn tell(ended: Vec<Ended>) {
 
 pub fn running() -> Vec<Running> {
     with(|w| w.shown.clone()).unwrap_or_default()
+}
+
+/// Answers the Download Center in Files: `list`, `pause`, `resume`, `cancel` and `forget` with an
+/// id, or `clear`.
+pub fn answer(words: &[String]) -> String {
+    let id = words.get(1).and_then(|w| w.parse::<u64>().ok());
+    let done = match (words.first().map_or("list", String::as_str), id) {
+        ("list", _) => return with(|w| listed(&w.track, &w.shown, &w.past, glib::monotonic_time())).unwrap_or_else(|| serde_json::json!({ "on": false })).to_string(),
+        ("clear", _) => with(|w| w.past.clear()).is_some(),
+        ("forget", Some(id)) => with(|w| {
+            let before = w.past.len();
+            w.past.retain(|p| p.id != id);
+            w.past.len() < before
+        }).unwrap_or(false),
+        (verb @ ("pause" | "resume" | "cancel"), Some(id)) => {
+            let asked = with(|w| w.track.asked(id, verb).zip(w.conn.clone())).flatten();
+            asked.is_some_and(|((path, sender, signal), conn)| conn.emit_signal(Some(&sender), &path, "org.kde.JobViewV3", signal, None).is_ok())
+        }
+        _ => return "downloads list | pause ID | resume ID | cancel ID | forget ID | clear".into(),
+    };
+    if done { "ok".into() } else { "no".into() }
+}
+
+fn listed(track: &Track, shown: &[Running], past: &VecDeque<Past>, now: i64) -> serde_json::Value {
+    let running: Vec<_> = shown.iter().map(|r| serde_json::json!({
+        "id": r.id, "name": r.name, "status": status(std::slice::from_ref(r)), "share": r.share(), "paused": r.paused, "pause": r.can.0, "cancel": r.can.1,
+    })).collect();
+    let past: Vec<_> = past.iter().map(|p| serde_json::json!({
+        "id": p.id, "name": p.name, "uri": p.path.as_ref().map(|p| gio::File::for_path(p).uri().to_string()), "size": p.size, "at": p.at,
+    })).collect();
+    let busy: Vec<_> = track.busy(now).iter().map(|p| gio::File::for_path(p).uri().to_string()).collect();
+    serde_json::json!({ "on": true, "running": running, "past": past, "busy": busy })
 }
 
 /// The newest things in the folder, with their icons. Call it on a worker.
@@ -569,7 +636,7 @@ mod tests {
     fn a_reported_download_shows_its_share_and_ends_finished_or_cancelled() {
         for (code, path) in [(0, Some(PathBuf::from("/d/a.zip"))), (1, None)] {
             let mut t = track();
-            let job = t.begin(":1.5", 0);
+            let job = t.begin(":1.5", 3, 0);
             t.update(&job, ":1.5", &dict(&[("totalBytes", 1000u64.to_variant())]), 0);
             assert!(t.running(0).is_empty(), "where it goes isn't known yet");
             t.update(&job, ":1.5", &dict(&[("descriptionValue2", "/d/a.zip".to_variant())]), 0);
@@ -591,7 +658,7 @@ mod tests {
     #[test]
     fn jobs_outside_the_folder_are_left_out() {
         let mut t = track();
-        let job = t.begin(":1.5", 0);
+        let job = t.begin(":1.5", 3, 0);
         t.update(&job, ":1.5", &dict(&[("descriptionValue2", "/dother/a.zip".to_variant())]), 0);
         assert!(t.running(0).is_empty());
         assert_eq!(t.end(&job, ":1.5", 0), None);
@@ -627,7 +694,7 @@ mod tests {
     fn a_reported_download_and_its_file_show_once() {
         let mut t = track();
         t.scan(vec![file("Unconfirmed 12.crdownload", 0), file("Unconfirmed 34.crdownload", 0)], 0);
-        let job = t.begin(":1.5", 0);
+        let job = t.begin(":1.5", 3, 0);
         t.update(&job, ":1.5", &dict(&[("descriptionValue2", "/d/a.zip".to_variant()), ("processedBytes", 5000u64.to_variant())]), 0);
         for i in 1..5 {
             t.scan(vec![file("Unconfirmed 12.crdownload", 100 * i), file("Unconfirmed 34.crdownload", 5000 * i)], i as i64 * SECOND);
@@ -645,7 +712,7 @@ mod tests {
     #[test]
     fn a_file_shows_by_itself_when_its_browser_stops_reporting() {
         let mut t = track();
-        let job = t.begin(":1.5", 0);
+        let job = t.begin(":1.5", 3, 0);
         t.update(&job, ":1.5", &dict(&[("descriptionValue2", "/d/a.zip".to_variant())]), 0);
         for i in 0..4 {
             t.scan(vec![file("a.zip.crdownload", 100 * i)], i as i64 * SECOND);
@@ -660,7 +727,7 @@ mod tests {
     #[test]
     fn a_download_is_told_as_new_once() {
         let mut t = track();
-        let job = t.begin(":1.5", 0);
+        let job = t.begin(":1.5", 3, 0);
         assert!(t.started(0).is_empty(), "where it goes isn't known yet");
         t.update(&job, ":1.5", &dict(&[("descriptionValue2", "/d/a.zip".to_variant())]), 0);
         assert_eq!((t.started(0), t.started(0).len()), (vec!["a.zip".to_string()], 0));
@@ -677,7 +744,7 @@ mod tests {
     #[test]
     fn downloads_under_way_when_following_begins_are_not_new() {
         let mut t = Track { since: 0, ..track() };
-        let job = t.begin(":1.5", SECOND);
+        let job = t.begin(":1.5", 3, SECOND);
         t.update(&job, ":1.5", &dict(&[("descriptionValue2", "/d/a.zip".to_variant())]), SECOND);
         for i in 0..5 {
             t.scan(vec![file("b.zip.part", 100 * i)], i as i64 * SECOND);
@@ -686,17 +753,51 @@ mod tests {
     }
 
     #[test]
-    fn unfinished_files_have_the_name_they_will_get() {
-        let name = |p: &str, there: &str| final_name(Path::new(p), |q| q == Path::new(there));
-        assert_eq!(name("/d/a.tar.Xy12Ab_9.gz.part", "/d/a.tar.gz"), "a.tar.gz");
-        assert_eq!(name("/d/holidays.12345678.zip.part", ""), "holidays.12345678.zip");
-        assert_eq!(name("/d/Unconfirmed 1234.crdownload", ""), "Download");
-        assert_eq!(name("/d/a.zip.crdownload", ""), "a.zip");
+    fn what_ended_is_remembered_newest_first_up_to_a_limit() {
+        let r = |id, done, total| Running { id, name: format!("{id}.zip"), done, total, speed: 0, waiting: false, paused: false, can: (false, false) };
+        let mut past = VecDeque::new();
+        remember(&mut past, &[r(1, 90, Some(100)), r(2, 40, Some(100))], &[Ended { id: 1, path: Some("/d/one.zip".into()) }, Ended { id: 2, path: None }, Ended { id: 3, path: None }], 7);
+        assert_eq!(past, [Past { id: 2, name: "2.zip".into(), path: None, size: 40, at: 7 }, Past { id: 1, name: "one.zip".into(), path: Some("/d/one.zip".into()), size: 100, at: 7 }], "one that never showed is left out");
+        for id in 10..200 {
+            remember(&mut past, &[], &[Ended { id, path: Some(format!("/d/{id}").into()) }], 8);
+        }
+        assert_eq!((past.len(), past[0].id), (PAST, 199));
+    }
+
+    #[test]
+    fn only_a_download_that_allows_it_is_paused_or_cancelled() {
+        let mut t = track();
+        let dest = |name: &str| dict(&[("descriptionValue2", name.to_variant())]);
+        let (both, stops, outside) = (t.begin(":1.5", 3, 0), t.begin(":1.6", 1, 0), t.begin(":1.7", 3, 0));
+        t.update(&both, ":1.5", &dest("/d/a.zip"), 0);
+        t.update(&stops, ":1.6", &dest("/d/b.zip"), 0);
+        t.update(&outside, ":1.7", &dest("/dother/c.zip"), 0);
+        assert_eq!(t.asked(1, "pause"), Some((both.clone(), ":1.5".into(), "suspendRequested")));
+        assert_eq!(t.asked(1, "resume").unwrap().2, "resumeRequested");
+        assert_eq!(t.asked(2, "cancel"), Some((stops, ":1.6".into(), "cancelRequested")));
+        assert_eq!([t.asked(2, "pause"), t.asked(3, "cancel"), t.asked(9, "cancel"), t.asked(1, "delete")], [None, None, None, None]);
+    }
+
+    /// Files reads this format; its own test has the same names.
+    #[test]
+    fn files_is_told_what_runs_what_ended_and_which_files_are_busy() {
+        let mut t = track();
+        let job = t.begin(":1.5", 3, 0);
+        t.update(&job, ":1.5", &dict(&[("descriptionValue2", "/d/a b.zip".to_variant()), ("totalBytes", 100u64.to_variant()), ("processedBytes", 62u64.to_variant())]), 0);
+        t.scan(vec![file("a b.zip.crdownload", 62), file("old.part", 5)], 0);
+        let past = VecDeque::from([Past { id: 9, name: "c.zip".into(), path: Some("/d/c.zip".into()), size: 5, at: 7 }]);
+        let now = 3 * SECOND;
+        assert_eq!(listed(&t, &t.running(now), &past, now), serde_json::json!({
+            "on": true,
+            "running": [{ "id": 1, "name": "a b.zip", "status": "62%", "share": 0.62, "paused": false, "pause": true, "cancel": true }],
+            "past": [{ "id": 9, "name": "c.zip", "uri": "file:///d/c.zip", "size": 5, "at": 7 }],
+            "busy": ["file:///d/a%20b.zip.crdownload"],
+        }));
     }
 
     #[test]
     fn several_downloads_are_told_together() {
-        let r = |done, total| Running { id: 1, name: "a".into(), done, total, speed: 500_000, waiting: false, paused: false };
+        let r = |done, total| Running { id: 1, name: "a".into(), done, total, speed: 500_000, waiting: false, paused: false, can: (false, false) };
         let all = |l: &[Running]| status(l).replace('\u{a0}', " ");
         assert_eq!(all(&[r(25, Some(100)), r(75, Some(100))]), "2 downloads · 50% · 1.0 MB/s");
         assert_eq!(share(&[r(25, Some(100)), r(75, None)]), None);

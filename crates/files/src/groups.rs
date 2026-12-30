@@ -18,13 +18,13 @@ pub enum By {
 
 const KEY: &str = "files_grouped";
 
-fn downloads(dir: &gio::File) -> bool {
+pub fn downloads(dir: &gio::File) -> bool {
     glib::user_special_dir(glib::UserDirectory::Downloads).filter(|d| *d != glib::home_dir()).is_some_and(|d| gio::File::for_path(d).equal(dir))
 }
 
-/// Whether `dir` can be grouped: a real folder, not the trash or a list of recent files.
+/// Whether `dir` can be grouped: a real folder, not the trash, recent files or downloads.
 pub fn can(dir: &gio::File) -> bool {
-    !["trash", "recent"].iter().any(|s| dir.has_uri_scheme(s))
+    !["trash", "recent", "digit-downloads"].iter().any(|s| dir.has_uri_scheme(s))
 }
 
 /// How `dir` is grouped. Downloads is from the start; `flipped` lists the folders set otherwise.

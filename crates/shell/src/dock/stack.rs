@@ -256,7 +256,7 @@ impl Stack {
             s.scale(scale as f32, scale as f32);
             let (text, icon) = match self.slot_kind(i) {
                 Slot::File(k) => (self.entries[k].name.as_str(), self.entries[k].icon.as_ref()),
-                Slot::More => ("Open in Files", None),
+                Slot::More => (all(self.kind), None),
             };
             // The label sits on the side of the tile away from the screen edge.
             let lw = self.label(i);
@@ -349,9 +349,14 @@ pub fn open(st: &Shared, i: usize) {
 
 type Found = (std::path::PathBuf, String, Option<String>, Option<std::path::PathBuf>);
 
-/// Where "Open in Files" goes from a stack.
+/// What a stack's last entry says.
+pub fn all(kind: Kind) -> &'static str {
+    if kind == Kind::Downloads { "Download Center" } else { "Open in Files" }
+}
+
+/// Where it goes in Files.
 pub fn place(kind: Kind) -> String {
-    if kind == Kind::Downloads { gio::File::for_path(crate::downloads::folder()).uri().to_string() } else { "recent:///".into() }
+    if kind == Kind::Downloads { kit::downloads::CENTER.into() } else { "recent:///".into() }
 }
 
 pub fn show_place(uri: &str) {
@@ -420,7 +425,7 @@ fn show(st: &Shared, monitor: Option<gdk::Monitor>, from: ((f64, f64), f64), sid
         }
         entries.push(Entry { icon: paintable(&measure, fallback.as_ref(), TILE), uri: gio::File::for_path(&path).uri().to_string(), label: width(&name), name, coming: None });
     }
-    let more = width("Open in Files");
+    let more = width(all(kind));
     // The window covers just the fan and the icon it grows from, so each frame repaints only that.
     let n = entries.len() + 1;
     let (mut x0, mut y0, mut x1, mut y1) = (from.0 - size / 2.0, from.1 - size / 2.0, from.0 + size / 2.0, from.1 + size / 2.0);

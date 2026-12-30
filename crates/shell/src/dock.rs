@@ -2343,7 +2343,7 @@ fn open_menu(st: &Shared, i: usize) {
             }
             Kind::Downloads => {
                 rows.push(("Show Downloads".into(), Act::Stack(Kind::Downloads), false));
-                rows.push(("Open in Files".into(), Act::Folder(stack::place(Kind::Downloads)), false));
+                rows.push((stack::all(Kind::Downloads).into(), Act::Folder(stack::place(Kind::Downloads)), false));
                 rows.push(("Open Latest".into(), Act::OpenLatest, false));
             }
             Kind::App | Kind::Apps => {}

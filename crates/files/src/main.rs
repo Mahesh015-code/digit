@@ -2,6 +2,7 @@ mod ark;
 mod art;
 mod audio;
 mod fx;
+mod downloads;
 mod groups;
 mod info;
 mod listing;
@@ -368,6 +369,9 @@ pub fn selection_changed(p: &Rc<Pane>) {
 }
 
 fn title_of(f: &gio::File) -> String {
+    if downloads::is(f) {
+        return "Download Center".into();
+    }
     if f.path().is_some_and(|p| p == glib::home_dir()) {
         return "Home".into();
     }
@@ -400,6 +404,12 @@ fn sync() {
         f.search.set_text(&p.query());
     }
     f.window.set_title(Some(&title_of(&p.location())));
+    // The Download Center is no folder to do these in.
+    for name in ["paste", "new-folder", "new-file", "terminal", "bookmark", "copy-path", "search", "sort", "view-grid", "view-list", "view-toggle", "zoom-in", "zoom-out"] {
+        if let Some(a) = f.window.lookup_action(name).and_downcast::<gio::SimpleAction>() {
+            a.set_enabled(!downloads::is(&p.location()));
+        }
+    }
     if let Some(a) = f.window.lookup_action("hidden").and_downcast::<gio::SimpleAction>() {
         a.set_state(&p.hidden().to_variant());
     }
@@ -1049,7 +1059,7 @@ fn transfer_other(moving: bool) {
         return;
     };
     let files = p.selected_files();
-    if files.is_empty() {
+    if files.is_empty() || downloads::is(&o.location()) {
         return;
     }
     if moving {
@@ -1563,6 +1573,10 @@ button.zoom-step .sym {{ font-size: 16px; }}
 .info-art {{ margin: 6px 0; }}
 .name.big {{ font-size: 17px; font-weight: 600; }}
 .job {{ padding: 6px 4px; }}
+.download {{ padding: 8px 10px; margin: 0 8px; border-radius: var(--r-ctl); transition: background-color 160ms ease; }}
+.download:hover {{ background: alpha({main}, 0.05); }}
+.download progressbar trough, .download progressbar progress {{ min-height: 6px; border-radius: 3px; }}
+.downloads-head {{ padding: 4px 8px 4px 18px; }}
 .jobs {{ background: @d_card; border-radius: var(--r-pop); padding: 8px 8px 8px 16px; margin: 0 8px 8px 0; }}
 .jobs progressbar trough, .jobs progressbar progress, .info progressbar trough, .info progressbar progress {{ min-height: 6px; border-radius: 3px; }}
 .toast {{ background: @d_raised; color: {main}; border-radius: 999px; padding: 9px 18px; margin-bottom: 26px; box-shadow: 0 8px 24px rgba(0,0,0,0.5); }}

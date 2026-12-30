@@ -1,3 +1,4 @@
+use crate::downloads::Center;
 use crate::groups::{self, Dates, Page, Sections, Slice};
 use crate::{ops, search, thumbs};
 use gtk::{gdk, gio, glib, pango, prelude::*};
@@ -29,6 +30,10 @@ pub enum View {
 
 pub struct Pane {
     pub root: gtk::Box,
+    /// The Download Center, in place of the views, and what's coming in on top of Downloads.
+    pub center: Rc<Center>,
+    pub strip: Rc<Center>,
+    status_bar: gtk::Box,
     rename_generation: Cell<u64>,
     rename_layer: gtk::Overlay,
     /// The name being edited in place: it wraps onto more lines as the name needs.
@@ -479,10 +484,16 @@ impl Pane {
         bar.append(&zoom_box);
         let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
         root.add_css_class("pane");
+        let (center, strip) = (Center::new(&root, true), Center::new(&root, false));
+        root.append(&strip.root);
+        root.append(&center.root);
         root.append(&over);
         root.append(&bar);
         let p = Rc::new(Pane {
             root,
+            center,
+            strip,
+            status_bar: bar,
             rename_generation: Cell::new(0),
             rename_layer: over,
             editor,
@@ -555,7 +566,20 @@ impl Pane {
             _ => View::Grid,
         };
         p.set_view(v);
+        p.sync_center();
+        if crate::downloads::is(start) {
+            p.dir.set_file(None);
+        }
         p
+    }
+
+    /// Shows the Download Center or the views, as the place is.
+    fn sync_center(&self) {
+        let (dir, own) = (self.location(), crate::downloads::is(&self.location()));
+        self.rename_layer.set_visible(!own);
+        self.status_bar.set_visible(!own);
+        self.center.set_on(own);
+        self.strip.set_on(groups::downloads(&dir));
     }
 
     fn weak(self: &Rc<Self>) -> Weak<Pane> {
@@ -1954,7 +1978,8 @@ impl Pane {
         self.found.remove_all();
         self.filter.changed(gtk::FilterChange::LessStrict);
         self.typed.borrow_mut().0.clear();
-        self.dir.set_file(Some(file));
+        self.dir.set_file(Some(file).filter(|f| !crate::downloads::is(f)));
+        self.sync_center();
         // The folder left still shows a moment while this one is read: nothing in it takes a
         // click meanwhile, which would open or drag what belongs to the folder before.
         self.stack.set_can_target(!self.dir.swapping());
@@ -1998,6 +2023,9 @@ impl Pane {
 
     pub fn refresh(self: &Rc<Self>) {
         let f = self.location();
+        if crate::downloads::is(&f) {
+            return;
+        }
         self.dir.set_file(Some(&f));
         self.stop_hunt();
         self.search_cache.borrow_mut().take();
@@ -2249,6 +2277,10 @@ impl Pane {
     }
 
     pub fn focus(&self) {
+        if crate::downloads::is(&self.location()) {
+            self.center.root.child_focus(gtk::DirectionType::TabForward);
+            return;
+        }
         match self.view.get() {
             View::Grid if self.paged() => self.focused().is_some() || self.page.child_focus(gtk::DirectionType::TabForward),
             View::Grid => self.grid.grab_focus(),
