@@ -323,6 +323,12 @@ fn settings_controls_and_dialogs() {
     assert_eq!(entry.text(), folder);
     assert!(!entry.has_css_class("error"));
     assert_eq!(saved.borrow().last(), Some(&folder));
+    // Saving in a pause while typing leaves the caret and a space typed last alone.
+    entry.set_text("/my new ");
+    entry.set_position(3);
+    entry.emit_activate();
+    assert_eq!((entry.text().as_str(), entry.position()), ("/my new ", 3));
+    assert_eq!(saved.borrow().last().map(String::as_str), Some("/my new"));
 
     for (mode, warmth, hours) in [("off", false, false), ("sunset", true, false), ("schedule", true, true), ("always", true, false)] {
         let body = gtk::Box::new(gtk::Orientation::Vertical, 0);

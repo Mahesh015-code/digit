@@ -171,7 +171,11 @@ pub fn bind_entry(entry: &gtk::Entry, check: impl Fn(&str) -> Result<(), String>
             entry.remove_css_class("error");
             entry.set_tooltip_text(None);
             if text == *accepted.borrow() { return; }
-            if save(&text) { *accepted.borrow_mut() = text; }
+            if save(&text) {
+                // Putting the text back would move the caret to the start in the middle of typing.
+                *accepted.borrow_mut() = text;
+                return;
+            }
             restoring.set(true);
             entry.set_text(&accepted.borrow());
             restoring.set(false);
