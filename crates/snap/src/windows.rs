@@ -1,5 +1,8 @@
 use crate::capture::Shot;
 use serde_json::Value;
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::net::UnixStream;
+use std::time::Duration;
 
 pub type Rect = (f64, f64, f64, f64);
 
@@ -114,6 +117,38 @@ pub fn rects(shots: &[Shot]) -> Vec<Vec<Rect>> {
     out
 }
 
+/// The space digit keeps free at the top and bottom of each screen; null when it isn't running.
+fn reserved() -> Value {
+    let ask = || -> std::io::Result<Value> {
+        let mut stream = UnixStream::connect(gtk::glib::user_runtime_dir().join("digit.sock"))?;
+        stream.set_write_timeout(Some(Duration::from_millis(300)))?;
+        stream.set_read_timeout(Some(Duration::from_millis(300)))?;
+        stream.write_all(b"[\"status\"]\n")?;
+        let mut reply = String::new();
+        BufReader::new(stream).read_line(&mut reply)?;
+        Ok(serde_json::from_str::<Value>(&reply)?.get("reserved").cloned().unwrap_or_default())
+    };
+    ask().unwrap_or_default()
+}
+
+/// Where niri's columns start on a screen `h` high at scale `k`, if `tall` is what the space
+/// digit reserves leaves them. Anything else, like another bar or struts, gives None.
+fn columns_top(h: f64, k: f64, gap: f64, tall: f64, (top, bottom): (f64, f64)) -> Option<f64> {
+    // niri starts the work area on a whole pixel.
+    let top = (top * k).ceil() / k;
+    let room = h - top - bottom;
+    // A maximized column has no gaps.
+    [gap, 0.0].into_iter().find(|g| (room - 2.0 * g - tall).abs() < 1.5).map(|g| top + g)
+}
+
+#[test]
+fn columns_start_below_what_digit_reserves() {
+    assert!((columns_top(1280.0, 1.25, 8.0, 1225.6, (38.0, 0.0)).unwrap() - 46.4).abs() < 0.01);
+    assert_eq!(columns_top(1080.0, 1.0, 8.0, 962.0, (38.0, 64.0)), Some(46.0));
+    assert_eq!(columns_top(1080.0, 1.0, 8.0, 978.0, (38.0, 64.0)), Some(38.0));
+    assert_eq!(columns_top(1080.0, 1.0, 8.0, 900.0, (38.0, 64.0)), None);
+}
+
 fn niri(shots: &[Shot]) -> Vec<Vec<Rect>> {
     let mut out = vec![Vec::new(); shots.len()];
     if !kit::niri::available() {
@@ -122,6 +157,7 @@ fn niri(shots: &[Shot]) -> Vec<Vec<Rect>> {
     let spaces = kit::niri::workspaces();
     let windows = kit::niri::windows();
     let gap = gaps();
+    let reserved = reserved();
     for (si, shot) in shots.iter().enumerate() {
         let Some(ws) = spaces.iter().find(|w| w.get("output").and_then(Value::as_str) == Some(shot.name.as_str()) && w.get("is_active").and_then(Value::as_bool) == Some(true)) else { continue };
         let wid = ws.get("id").and_then(Value::as_u64);
@@ -144,13 +180,13 @@ fn niri(shots: &[Shot]) -> Vec<Vec<Rect>> {
             tiles.push((col, row, tile.0, tile.1, off, size));
         }
         tiles.sort_by_key(|t| (t.0, t.1));
-        out[si].extend(fit(shot, &tiles, gap));
+        out[si].extend(fit(shot, &tiles, gap, &reserved[&shot.name]));
         out[si].extend(floating);
     }
     out
 }
 
-fn fit(shot: &Shot, tiles: &[(i64, i64, f64, f64, (f64, f64), (f64, f64))], gap: f64) -> Vec<Rect> {
+fn fit(shot: &Shot, tiles: &[(i64, i64, f64, f64, (f64, f64), (f64, f64))], gap: f64, reserved: &Value) -> Vec<Rect> {
     if tiles.is_empty() || shot.w <= 0 || shot.h <= 0 {
         return Vec::new();
     }
@@ -195,7 +231,8 @@ fn fit(shot: &Shot, tiles: &[(i64, i64, f64, f64, (f64, f64), (f64, f64))], gap:
         }
         y0 += 1.0;
     }
-    let y0 = best_y.0;
+    let known = reserved[0].as_f64().zip(reserved[1].as_f64()).and_then(|r| columns_top(h, lum.k, gap, tall, r));
+    let y0 = known.unwrap_or(best_y.0);
     let (ya, yb) = (y0 + 12.0, y0 + tall - 12.0);
     let colp: Vec<f64> = (0..w as i32).map(|x| {
         if x == 0 {
