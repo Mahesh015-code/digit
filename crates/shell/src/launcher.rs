@@ -16,6 +16,9 @@ use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
+mod clips;
+mod preview;
+
 const PAD: f64 = 40.0;
 const WIDTH: f64 = 680.0;
 const BAR: f64 = 56.0;
@@ -29,6 +32,9 @@ const MAX_PANEL: f64 = 448.0;
 const CARD_H: f64 = 56.0;
 /// The small round button under the clipboard list that clears it.
 const CLEAR: f64 = BUBBLE;
+/// The delete button on the selected copy, and where its middle is.
+const BIN: f64 = 28.0;
+const BIN_X: f64 = PAD + WIDTH - INSET - 8.0 - BIN / 2.0;
 const SURFACE_W: f64 = WIDTH + 2.0 * PAD;
 const SURFACE_H: f64 = PAD + BAR + GAP + MAX_PANEL + GAP + CLEAR + PAD;
 const PANEL_TOP: f64 = PAD + BAR + GAP;
@@ -105,7 +111,6 @@ enum Act {
     Emoji(String),
     Open(String),
     Run(String),
-    Image(Rc<crate::clip::Clip>),
     Clip(Rc<crate::clip::Clip>),
     Clear,
     Found(usize, String),
@@ -303,6 +308,7 @@ impl Line {
 enum Part {
     Bubble(usize),
     Clear,
+    Bin,
     Chip(usize, usize),
 }
 
@@ -316,6 +322,8 @@ enum CardHit {
 /// A copied color: the color, the text that was copied, and when.
 #[derive(Clone)]
 struct Copied {
+    /// The copies in the history that have this color.
+    ids: Vec<u64>,
     color: kit::color::Color,
     text: String,
     at: i64,
@@ -365,6 +373,13 @@ struct State {
     /// The clear button shows under the clipboard list while nothing is typed.
     clear_on: bool,
     clear_glow: Tween,
+    /// What the clipboard rows found out about their images and files, and what's being read.
+    seen: HashMap<u64, clips::Seen>,
+    looking: std::collections::HashSet<u64>,
+    bin_hot: bool,
+    preview: Option<preview::Preview>,
+    /// The screen Spotlight is on and its distance from the top, once known.
+    place: Option<(gdk::Monitor, i32)>,
     feel: Feel<Part>,
     windows: Vec<compositor::Window>,
     fade: Tween,
@@ -452,6 +467,7 @@ pub fn clips_changed(app: &Rc<App>) {
 }
 
 fn ago(at: i64) -> String {
+    if at == 0 { return "Imported".into(); }
     let secs = (glib::real_time() - at).max(0) / 1_000_000;
     match secs {
         0..=59 => "now".into(),
@@ -475,7 +491,6 @@ fn color_items(items: &mut Vec<Item>, c: kit::color::Color, original: &str, top:
 fn clip_items(items: &mut Vec<Item>, colors: &mut Vec<(usize, Copied)>, query: &str) {
     let q = fold(query);
     let all = crate::clip::history();
-    let scale = crate::images::scale();
     for (n, c) in all.iter().enumerate() {
         let score = 10_000 - n as i32 * 10;
         match &c.data {
@@ -486,28 +501,36 @@ fn clip_items(items: &mut Vec<Item>, colors: &mut Vec<(usize, Copied)>, query: &
                 let line: String = text.trim().lines().next().unwrap_or("").chars().take(90).collect();
                 let lines = text.lines().count();
                 if let Some(color) = kit::color::parse(text) {
-                    if !colors.iter().any(|(_, k)| k.color.hex() == color.hex()) {
-                        colors.push((items.len(), Copied { color, text: text.trim().to_string(), at: c.at }));
+                    if let Some((_, k)) = colors.iter_mut().find(|(_, k)| k.color.hex() == color.hex()) {
+                        k.ids.push(c.id);
+                    } else {
+                        colors.push((items.len(), Copied { ids: vec![c.id], color, text: text.trim().to_string(), at: c.at }));
                     }
                     continue;
                 }
                 let detail = if lines > 1 { format!("{lines} lines · {}", ago(c.at)) } else { format!("{} chars · {}", text.chars().count(), ago(c.at)) };
                 items.push(Item { kind: Kind::Clip, act: Act::Clip(c.clone()), title: line, detail, look: Look::Symbol("content_paste".into()), score });
             }
-            crate::clip::Data::Image(_) => {
+            crate::clip::Data::Image(i) => {
                 if !q.is_empty() && !"image picture screenshot".contains(q.as_str()) {
                     continue;
                 }
-                if let Some(t) = c.preview(scale) {
-                    let (w, h) = c.dimensions().unwrap_or((t.width() as usize, t.height() as usize));
-                    let title = format!("Image {w} × {h}");
-                    items.push(Item { kind: Kind::Clip, act: Act::Image(c.clone()), title, detail: ago(c.at), look: Look::Picture(t), score });
+                let title = format!("Image {} × {}", i.width, i.height);
+                items.push(Item { kind: Kind::Clip, act: Act::Clip(c.clone()), title, detail: ago(c.at), look: Look::Symbol("image".into()), score });
+            }
+            crate::clip::Data::Files(f) => {
+                let title = f.iter().map(|u| clips::name(u)).collect::<Vec<_>>().join(", ");
+                if !q.is_empty() && !fold(&title).contains(&q) && !"files folder".contains(q.as_str()) {
+                    continue;
                 }
+                let detail = if f.len() > 1 { format!("{} files · {}", f.len(), ago(c.at)) } else { ago(c.at) };
+                let symbol = if f.len() > 1 { "file_copy" } else { "draft" };
+                items.push(Item { kind: Kind::Clip, act: Act::Clip(c.clone()), title: title.chars().take(200).collect(), detail, look: Look::Symbol(symbol.into()), score });
             }
         }
     }
     if all.is_empty() {
-        items.push(Item { kind: Kind::Clip, act: Act::Clear, title: "Nothing copied yet".into(), detail: "Copies appear here; kept only in memory".into(), look: Look::Symbol("content_paste_off".into()), score: 0 });
+        items.push(Item { kind: Kind::Clip, act: Act::Clear, title: "Nothing copied yet".into(), detail: if crate::clip::saved() { "Copies appear here" } else { "Copies appear here; kept only in memory" }.into(), look: Look::Symbol("content_paste_off".into()), score: 0 });
     }
 }
 
@@ -594,6 +617,11 @@ impl Launcher {
             clear_hot: false,
             clear_on: false,
             clear_glow: Tween::still(0.0),
+            seen: HashMap::new(),
+            looking: std::collections::HashSet::new(),
+            bin_hot: false,
+            preview: None,
+            place: None,
             feel: Feel::default(),
             windows: Vec::new(),
             fade: Tween::still(0.0),
@@ -672,6 +700,7 @@ impl Launcher {
                 gdk::Key::Return | gdk::Key::KP_Enter => me.activate(None),
                 gdk::Key::Down | gdk::Key::Tab => me.step_selection(1),
                 gdk::Key::Up | gdk::Key::ISO_Left_Tab => me.step_selection(-1),
+                gdk::Key::Delete | gdk::Key::KP_Delete if me.can_forget(mods) => me.forget(),
                 gdk::Key::Page_Down => me.step_selection(6),
                 gdk::Key::Page_Up => me.step_selection(-6),
                 gdk::Key::n if ctrl => me.step_selection(1),
@@ -722,9 +751,9 @@ impl Launcher {
             } else if let Some((at, CardHit::Format(i))) = me.card_hit(x, y) {
                 Some(Part::Chip(at, i))
             } else {
-                me.clear_hit(x, y).then_some(Part::Clear)
+                me.clear_hit(x, y).then_some(Part::Clear).or_else(|| me.bin_hit(x, y).then_some(Part::Bin))
             };
-            pressed.set(matches!(part, Some(Part::Clear)));
+            pressed.set(matches!(part, Some(Part::Clear | Part::Bin)));
             if let Some(part) = part {
                 me.0.borrow().feel.press(part, glib::monotonic_time());
                 me.kick();
@@ -751,6 +780,8 @@ impl Launcher {
                 me.0.borrow_mut().lines.clear();
                 me.close();
                 crate::clip::clear();
+            } else if me.bin_hit(x, y) {
+                if clear_pressed.get() { me.forget(); }
             } else if let Some(line) = me.line_at(x, y) {
                 me.activate(Some(line));
             } else if !me.inside(x, y) {
@@ -770,10 +801,10 @@ impl Launcher {
             let me = Launcher(s);
             let bubble = me.bubble_at(x, y).and_then(|m| MODES.iter().position(|e| e.0 == m));
             me.hover_bubble(bubble);
-            let (card, clear) = (me.card_hit(x, y), me.clear_hit(x, y));
+            let (card, clear, bin) = (me.card_hit(x, y), me.clear_hit(x, y), me.bin_hit(x, y));
             let redraw = {
                 let mut s = me.0.borrow_mut();
-                let changed = s.card_hot != card || s.clear_hot != clear;
+                let changed = s.card_hot != card || s.clear_hot != clear || s.bin_hot != bin;
                 if s.clear_hot != clear {
                     // Same hover as the mode bubbles beside the search bar.
                     let now = glib::monotonic_time();
@@ -785,9 +816,11 @@ impl Launcher {
                 }
                 s.card_hot = card;
                 s.clear_hot = clear;
+                s.bin_hot = bin;
                 if changed {
                     let chip = match card {
                         Some((at, CardHit::Format(i))) => vec![Part::Chip(at, i)],
+                        _ if bin => vec![Part::Bin],
                         _ => Vec::new(),
                     };
                     s.feel.hover(&chip, glib::monotonic_time());
@@ -797,7 +830,7 @@ impl Launcher {
             if redraw {
                 me.kick();
                 let canvas = me.0.borrow().canvas.clone();
-                canvas.set_cursor_from_name(matches!(card, Some((_, CardHit::Format(_)))).then_some("pointer").or(clear.then_some("pointer")));
+                canvas.set_cursor_from_name(matches!(card, Some((_, CardHit::Format(_)))).then_some("pointer").or((clear || bin).then_some("pointer")));
                 canvas.queue_draw();
             }
             let moved = last.replace(Some((x, y))).is_none_or(|(px, py)| (px - x).abs() + (py - y).abs() > 0.5);
@@ -816,6 +849,7 @@ impl Launcher {
                 };
                 if changed {
                     me.kick();
+                    me.peek();
                 }
             }
         });
@@ -825,6 +859,7 @@ impl Launcher {
                 {
                     let mut st = s.borrow_mut();
                     st.card_hot = None;
+                    st.bin_hot = false;
                     st.feel.hover(&[], glib::monotonic_time());
                     if st.clear_hot {
                         st.clear_glow.go(0.0, glib::monotonic_time(), motion::HOVER_OUT_MS, motion::STANDARD);
@@ -879,6 +914,9 @@ impl Launcher {
             s.found.clear();
             s.found_q.clear();
             s.opening = s.opening.wrapping_add(1);
+            s.seen.clear();
+            s.looking.clear();
+            s.place = None;
             s.files_focus = focused.as_ref().is_some_and(|(_, id)| id.eq_ignore_ascii_case("dev.digit.Files"));
             s.files_folder = None;
             if s.scrim.is_none() {
@@ -926,6 +964,7 @@ impl Launcher {
                         let top = (m.geometry().height() as f64 * 0.22 - PAD).max(0.0) as i32;
                         s.window.set_margin(Edge::Top, top);
                         s.window.set_monitor(Some(&m));
+                        s.place = Some((m.clone(), top));
                         if let Some(scrim) = &s.scrim { scrim.set_monitor(Some(&m)); }
                     }
                 }
@@ -938,6 +977,7 @@ impl Launcher {
         let (window, caret, scrim) = {
             let mut s = self.0.borrow_mut();
             if !s.open { return; }
+            if let Some(p) = &s.preview { p.hide(); }
             s.open = false;
             s.asking = s.asking.wrapping_add(1);
             let now = glib::monotonic_time();
@@ -1107,6 +1147,7 @@ impl Launcher {
         s.glide_pill();
         drop(s);
         self.kick();
+        self.peek();
     }
 
     fn scroll_by(&self, dy: f64) {
@@ -1374,7 +1415,7 @@ impl Launcher {
             }
         } else if mode == Mode::Clip {
             // Each color takes its own row, at its place among the other copies.
-            let n = items.len().min(200);
+            let n = items.len();
             let mut next = colors.iter().enumerate().peekable();
             for i in 0..=n {
                 while let Some((c, _)) = next.next_if(|(_, (at, _))| *at <= i) {
@@ -1420,6 +1461,7 @@ impl Launcher {
         s.scroll.set(0.0);
         drop(s);
         field.set_placeholder_text(Some(placeholder));
+        self.peek();
         if let Some(q) = ask {
             self.ask(q);
         }
@@ -1613,18 +1655,7 @@ impl Launcher {
                     display.clipboard().set_text(&text);
                 }
             }
-            Act::Clip(c) => {
-                if let crate::clip::Data::Text(text) = &c.data && let Some(display) = gdk::Display::default() {
-                    display.clipboard().set_text(text);
-                }
-            }
-            Act::Image(c) => {
-                if let crate::clip::Data::Image(png) = &c.data && let Some(display) = gdk::Display::default() {
-                    let bytes = glib::Bytes::from_owned(png.clone());
-                    let provider = gdk::ContentProvider::for_bytes("image/png", &bytes);
-                    let _ = display.clipboard().set_content(Some(&provider));
-                }
-            }
+            Act::Clip(c) => clips::copy(&c),
             Act::Clear => crate::clip::clear(),
             Act::Open(url) => {
                 if let Some(display) = gdk::Display::default() {
@@ -1830,6 +1861,8 @@ impl State {
             self.panel.set(0.0);
             self.lines.clear();
             self.items.clear();
+            self.seen.clear();
+            self.looking.clear();
             self.icons.clear();
             // These are rebuilt at each opening. Don't retain the previous query's
             // thumbnails, window titles and provider results while hidden.
@@ -2034,7 +2067,12 @@ impl State {
                     let title_ink = pal.on_accent.mix(pal.ink_main, lit);
                     let detail_ink = pal.on_accent.mix(pal.accent, 0.72).mix(pal.ink_meta, lit);
                     let symbol_ink = pal.on_accent.mix(pal.ink_sec, lit);
-                    let icon = match &self.items[i].look {
+                    let clip = if let Act::Clip(c) = &self.items[i].act { Some(c.clone()) } else { None };
+                    if let Some(c) = &clip { self.look_up(c); }
+                    let seen = clip.as_ref().and_then(|c| self.seen.get(&c.id));
+                    let gone = seen.is_some_and(|s| s.gone);
+                    if gone { s.push_opacity(0.55); }
+                    let icon = match seen.and_then(|s| s.look.as_ref()).unwrap_or(&self.items[i].look) {
                         Look::Glyph(g) => {
                             draw::text(s, &canvas, cfg, g, 22.0, Face::Text(400), title_ink, PAD + INSET + 8.0, mid, 36.0, pango::Alignment::Center);
                             None
@@ -2074,8 +2112,11 @@ impl State {
                             s.restore();
                         }
                     }
-                    let (title, detail) = (&self.items[i].title, &self.items[i].detail);
-                    let detail_right = PAD + WIDTH - INSET - 16.0;
+                    let title = &self.items[i].title;
+                    let detail = if gone { "No longer there" } else { &self.items[i].detail };
+                    // The selected copy's detail makes room for its delete button.
+                    let bin = if clip.is_some() { lit } else { 0.0 };
+                    let detail_right = PAD + WIDTH - INSET - 16.0 - (bin * (BIN + 2.0)).round();
                     let detail_slot = 220.0;
                     let mut detail_w = detail_slot;
                     if let Act::App { package: Some(package), .. } = self.items[i].act {
@@ -2085,8 +2126,21 @@ impl State {
                         package_glyph(s, package, detail_right - width - gap, mid, detail_ink);
                     }
                     let x = PAD + INSET + 52.0;
-                    draw::text(s, &canvas, cfg, title, 15.0, Face::Text(if on { 560 } else { 480 }), title_ink, x, mid, WIDTH - 2.0 * INSET - 52.0 - 20.0 - detail_slot, pango::Alignment::Left);
+                    draw::text(s, &canvas, cfg, title, 15.0, Face::Text(if on { 560 } else { 480 }), title_ink, x, mid, WIDTH - 2.0 * INSET - 52.0 - 20.0 - detail_slot - (bin * (BIN + 2.0)).round(), pango::Alignment::Left);
                     draw::text(s, &canvas, cfg, detail, 13.0, Face::Text(420), detail_ink, detail_right - detail_w, mid, detail_w, pango::Alignment::Right);
+                    if gone { s.pop(); }
+                    if bin > 0.01 {
+                        s.push_opacity(bin);
+                        feel::scaled(s, self.feel.scale(Part::Bin, feel::SMALL, now), BIN_X, mid, || {
+                            let glow = if li == self.selected { self.feel.glow(Part::Bin, now) } else { 0.0 };
+                            let round = rounded(BIN_X - BIN / 2.0, mid - BIN / 2.0, BIN, BIN, BIN / 2.0);
+                            s.push_rounded_clip(&round);
+                            s.append_color(&title_ink.alpha(0.16 * glow).rgba(), round.bounds());
+                            s.pop();
+                            draw::icon(s, &canvas, cfg, "delete", 18.0, false, title_ink, BIN_X, mid);
+                        });
+                        s.pop();
+                    }
                 }
             }
             top += h;

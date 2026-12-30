@@ -208,7 +208,7 @@ pub fn defaults() -> Vec<Bind> {
         bind("record", "Recording", "Start or stop recording", "SUPER + ALT + R", ctl("record toggle"), n, false),
         bind("record-pause", "Recording", "Pause or resume recording", "", ctl("record pause"), n, false),
         bind("replay", "Recording", "Instant replay on or off", "", ctl("record replay toggle"), n, false),
-        bind("replay-save", "Recording", "Save the instant replay", "SUPER + ALT + S", ctl("record replay-save"), n, false),
+        bind("replay-save", "Recording", "Save the instant replay", "SUPER + ALT + SHIFT + R", ctl("record replay-save"), n, false),
         bind("stream", "Recording", "Start or stop streaming", "", ctl("record stream toggle"), n, false),
         bind("volume-up", "Media keys", "Volume up", "XF86AudioRaiseVolume", ctl("key volume-up"), MEDIA, false),
         bind("volume-down", "Media keys", "Volume down", "XF86AudioLowerVolume", ctl("key volume-down"), MEDIA, false),
@@ -228,8 +228,8 @@ pub fn defaults() -> Vec<Bind> {
         bind("resize", "Windows", "Resize a window with the mouse", "SUPER + mouse:273", Act::Window(Win::Resize), MOUSE, true),
         bind("pin", "Windows", "Keep a floating window on every workspace", "SUPER + P", Act::Window(Win::Pin), n, true),
         bind("group", "Windows", "Group windows into tabs", "SUPER + G", Act::Window(Win::Group), n, true),
-        bind("scratchpad", "Workspaces", "Show or hide the scratchpad", "SUPER + GRAVE", Act::Window(Win::Scratchpad), n, true),
-        bind("to-scratchpad", "Workspaces", "Move window to the scratchpad", "SUPER + SHIFT + GRAVE", Act::Window(Win::ToScratchpad), n, true),
+        bind("scratchpad", "Workspaces", "Show or hide the scratchpad", "SUPER + GRAVE, SUPER + S, SUPER + mouse:275", Act::Window(Win::Scratchpad), n, true),
+        bind("to-scratchpad", "Workspaces", "Move window to the scratchpad", "SUPER + SHIFT + GRAVE, SUPER + ALT + S", Act::Window(Win::ToScratchpad), n, true),
         bind("column-width", "Windows", "Cycle the column width", "SUPER + R", Act::Window(Win::PresetWidth), n, true),
         bind("overview", "Workspaces", "Overview of all workspaces", "SUPER + O", Act::Window(Win::Overview), n, true),
         bind("center", "Windows", "Center the column", "", Act::Window(Win::Center), n, true),
@@ -305,7 +305,7 @@ pub fn expand(binds: &[Bind]) -> Vec<Bind> {
 
 /// Shortcuts that came after people had put their own on the same keys: their default keys
 /// count only while no other shortcut, digit's or the user's own, is on them.
-const IF_FREE: [&str; 1] = ["shortcuts"];
+const IF_FREE: [&str; 3] = ["shortcuts", "scratchpad", "to-scratchpad"];
 
 /// Drops the default keys of an [`IF_FREE`] shortcut the user hasn't set that another shortcut
 /// in `binds` or `custom` is already on.
@@ -621,6 +621,7 @@ pub fn label(keys: &str) -> String {
             "MOUSE:272" => "Left button".into(),
             "MOUSE:273" => "Right button".into(),
             "MOUSE:274" => "Middle button".into(),
+            "MOUSE:275" => "Side button".into(),
             "MOUSE_DOWN" => "Scroll down".into(),
             "COMMA" => ",".into(),
             "PERIOD" => ".".into(),
@@ -971,6 +972,26 @@ mod tests {
     fn mouse_buttons_read_as_buttons() {
         assert_eq!(label("SUPER + mouse:272"), "Super+Left button");
         assert_eq!(label("SUPER + mouse:273"), "Super+Right button");
+    }
+
+    #[test]
+    fn the_scratchpads_new_keys_give_way_to_the_users_own() {
+        let keys = |t: &str, id: &str| with_overrides(&t.parse().unwrap(), false).into_iter().find(|b| b.id == id).unwrap().keys;
+        assert_eq!(keys("", "scratchpad"), "SUPER + GRAVE, SUPER + S, SUPER + mouse:275");
+        assert_eq!(keys("", "to-scratchpad"), "SUPER + SHIFT + GRAVE, SUPER + ALT + S");
+        assert_eq!(keys("", "replay-save"), "SUPER + ALT + SHIFT + R");
+        assert_eq!(keys("[[custom]]\nkeys = \"SUPER + S\"\ncommand = \"firefox\"", "scratchpad"), "SUPER + GRAVE, SUPER + mouse:275");
+        assert_eq!(keys("[keys]\nreplay-save = \"SUPER + ALT + S\"", "to-scratchpad"), "SUPER + SHIFT + GRAVE");
+        assert_eq!(label("SUPER + mouse:275"), "Super+Side button");
+    }
+
+    #[test]
+    fn no_two_default_shortcuts_share_a_key() {
+        let all = with_overrides(&toml::Table::new(), false);
+        let mut seen = std::collections::HashMap::new();
+        for b in expand(&all) {
+            if let Some(other) = seen.insert(normalize(&b.keys), b.id.clone()) { panic!("{} is on both {other} and {}", b.keys, b.id); }
+        }
     }
 
     #[test]

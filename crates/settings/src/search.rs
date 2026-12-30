@@ -84,6 +84,8 @@ fn row_words(title: &str) -> &'static str {
         "Music glow" => "visualizer edges colors",
         "Snowfall" => "winter flakes",
         "Mark-up editor" => "annotate window overlay",
+        "Keep after restart" => "clipboard history save disk persistent",
+        "Import from cliphist" => "clipboard history old quickshell",
         "Also save copies" => "file screenshot clipboard",
         "Magnifier" => "loupe pixel zoom coordinates",
         "Focus follows the mouse" => "pointer keyboard hover",

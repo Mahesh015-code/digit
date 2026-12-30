@@ -688,6 +688,9 @@ impl App {
         if before.modes != next.modes {
             crate::modes::apply(self, Some(&before.modes), &next.modes);
         }
+        if before.clipboard_keep != next.clipboard_keep && (self.cfg.clipboard || !next.clipboard_keep) {
+            crate::clip::keep(self, next.clipboard_keep);
+        }
         if before.apps_hidden != next.apps_hidden || before.apps_shown != next.apps_shown {
             crate::appgrid::refresh_search();
         }

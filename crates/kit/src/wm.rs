@@ -474,6 +474,13 @@ pub fn toggle_special(name: &str) -> bool {
     hypr_dispatch(&format!("togglespecialworkspace {arg}"), &format!("hl.dsp.workspace.toggle_special({})", serde_json::to_string(&arg).unwrap_or_default()))
 }
 
+/// Puts away the special workspace shown over the screen `output`.
+pub fn hide_special(output: &str) -> bool {
+    if which() != Wm::Hyprland { return false; }
+    let name = hypr_outputs().iter().find(|m| text(m, "name") == output).and_then(|m| m.get("specialWorkspace")).map(|s| text(s, "name"));
+    name.filter(|n| !n.is_empty()).is_some_and(|n| toggle_special(n.strip_prefix("special:").unwrap_or(&n)))
+}
+
 /// Where a window opened by dragging an app out of the dock goes on Hyprland: the center
 /// floats it, anywhere else on the screen leaves it to the workspace's layout.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

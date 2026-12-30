@@ -493,6 +493,7 @@ fn run(supervised: bool) {
     sysmon::save(&app, true);
     batterylog::flush(&app);
     screentime::flush();
+    clip::flush();
     kit::atomic::finish_behind(std::time::Duration::from_secs(2));
     let _ = std::fs::remove_file(ipc::socket());
     if let Some(n) = app.notify.borrow().as_ref() {

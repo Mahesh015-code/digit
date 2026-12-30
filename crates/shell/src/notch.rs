@@ -670,6 +670,13 @@ impl Notch {
             let open_menu: Rc<dyn Fn(Zone, u32)> = Rc::new(move |zone: Zone, button: u32| {
                 let Some(target) = target.upgrade() else { return };
                 let Some(v) = weak.upgrade() else { return };
+                if zone == Zone::Spaces && target.hovered_special() {
+                    let output = v.borrow().output.clone();
+                    glib::spawn_future_local(async move {
+                        let _ = gtk::gio::spawn_blocking(move || kit::wm::hide_special(&output)).await;
+                    });
+                    return;
+                }
                 if zone == Zone::Spaces {
                     // A dot in the workspace pill switches to its workspace.
                     let picked = target.hovered_space().and_then(|i| v.borrow().spaces().0.get(i).cloned());
@@ -1498,11 +1505,12 @@ impl View {
             let (list, active) = self.spaces();
             let always = self.app.prefs.borrow().bar_spaces;
             let in_notch = self.pill_in_notch();
+            let covered = list.iter().any(|s| s.covered);
             let filled: Vec<bool> = list.iter().map(|s| s.filled).collect();
             if let Some(st) = &self.strip {
-                st.set_spaces(if in_notch { Vec::new() } else { filled.clone() }, active, always && !in_notch);
+                st.set_spaces(if in_notch { Vec::new() } else { filled.clone() }, active, always && !in_notch, covered);
             }
-            self.pill.update(if in_notch { filled } else { Vec::new() }, active, false, now);
+            self.pill.update(if in_notch { filled } else { Vec::new() }, active, false, covered, now);
         }
         let want = self.target(now);
         self.rise(&want);

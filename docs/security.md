@@ -137,3 +137,17 @@ And what's asked for is kept narrow:
   being previewed. Without `bwrap` installed, those thumbnails are skipped.
 - **"Show in folder"** requests from other apps (`org.freedesktop.FileManager1`) are
   answered only while Digit runs. The paths they send are opened as files, never run.
+
+## Clipboard history
+
+- Copies that a password manager marks as such (`x-kde-passwordManagerHint`) are never
+  kept. A password copied from an app that doesn't mark it is kept like any other text.
+- The history is only in memory unless **Keep after restart** is on in Settings. It is
+  off by default.
+- With it on, up to 750 copies are saved in `~/.local/state/digit/clipboard`: text, the
+  addresses of copied files (not the files) and up to 256 MB of images. Only your user can
+  open the folder (mode 0700) and its files (0600). **They are not encrypted.**
+- Deleting a copy, or clearing the list, deletes it from the disk too. Turning **Keep
+  after restart** off deletes everything saved; turning off only the history itself doesn't.
+- **Import from cliphist** runs `cliphist list` and `cliphist decode`, and changes nothing
+  in cliphist's own history.

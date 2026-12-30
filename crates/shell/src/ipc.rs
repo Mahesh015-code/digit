@@ -231,6 +231,7 @@ async fn handle(app: &Rc<App>, words: &[String]) -> String {
                     crate::launcher::clipboard(app);
                     "ok".into()
                 }
+                "clipboard-import" => crate::clip::import(app).into(),
                 "wallpaper" if app.cfg.wallpaper => {
                     crate::picker::toggle(app);
                     "ok".into()
