@@ -308,6 +308,10 @@ fn show(app: &Rc<App>) {
         s.window.set_keyboard_mode(KeyboardMode::Exclusive);
         s.window.set_visible(true);
         s.window.present();
+        // Opened again before it was gone: it takes the pointer again.
+        if let Some(surface) = s.window.surface() {
+            surface.set_input_region(None);
+        }
         let size = s.size;
         let seen = crate::dock::seen(size);
         s.dock_room = seen.as_ref().filter(|(side, _, _)| *side == "bottom").map_or(0.0, |(_, reach, _)| *reach);
@@ -328,13 +332,54 @@ fn close(st: &Shared) {
     }
     s.open = false;
     s.folder = None;
-    s.drag = None;
+    let dragged = s.drag.take().is_some();
+    s.press = None;
     let now = glib::monotonic_time();
     s.fade.go(0.0, now, if motion::reduced() { 140 } else { 300 }, motion::STANDARD);
     s.window.set_keyboard_mode(KeyboardMode::None);
+    // It covers the whole screen: from here on clicks are for what's under it.
+    if let Some(surface) = s.window.surface() {
+        surface.set_input_region(Some(&gtk::cairo::Region::create()));
+    }
     drop(s);
+    if dragged {
+        crate::dock::incoming(None);
+    }
     crate::dock::lift(false);
     kick(st);
+    // An app that opened fullscreen over it leaves it no frames to end on.
+    let weak = Rc::downgrade(st);
+    glib::timeout_add_local_once(std::time::Duration::from_millis(600), move || {
+        if let Some(st) = weak.upgrade() {
+            finish(&st, glib::monotonic_time());
+        }
+    });
+}
+
+/// Lets go of the window once it has faded out, keeping the icons for next time.
+fn finish(st: &Shared, now: i64) {
+    let window = {
+        let mut s = st.borrow_mut();
+        if s.open || !s.fade.settled(now) {
+            return;
+        }
+        let art = (std::mem::take(&mut s.art_key), std::mem::take(&mut s.art));
+        ICONS.with(|i| *i.borrow_mut() = art);
+        s.backdrop = None;
+        s.shown.clear();
+        draw::forget(&s.paint);
+        s.window.clone()
+    };
+    window.set_visible(false);
+    ONE.with(|one| one.borrow_mut().take());
+    window.destroy();
+    kit::app::trim_later(1500);
+}
+
+/// Whether another frame is due. Closed, only the fade counts: nothing is drawn once it's out, so
+/// icons still on their way would never arrive, and the unseen window would stay over everything.
+fn goes_on(open: bool, fading: bool, moving: bool) -> bool {
+    fading || open && moving
 }
 
 fn build(app: &Rc<App>) -> Shared {
@@ -1036,24 +1081,13 @@ fn kick(st: &Shared) {
         let t = s.fade.value(now).clamp(0.0, 1.0);
         s.search.set_opacity(t);
         let folder = s.folder.as_ref().is_some_and(|f| !f.open.settled(now));
-        if !s.fade.settled(now) || !s.page.settled(now) || folder || s.drag.is_some() || s.moving || s.feel.busy(now) {
+        let moving = !s.page.settled(now) || folder || s.drag.is_some() || s.moving || s.feel.busy(now);
+        if goes_on(s.open, !s.fade.settled(now), moving) {
             return glib::ControlFlow::Continue;
         }
         s.ticking = false;
-        if !s.open {
-            // Closed: keep the icons for next time, let go of the window.
-            let window = s.window.clone();
-            let art = (std::mem::take(&mut s.art_key), std::mem::take(&mut s.art));
-            ICONS.with(|i| *i.borrow_mut() = art);
-            s.backdrop = None;
-            s.shown.clear();
-            draw::forget(&s.paint);
-            drop(s);
-            window.set_visible(false);
-            ONE.with(|one| one.borrow_mut().take());
-            window.destroy();
-            kit::app::trim_later(1500);
-        }
+        drop(s);
+        finish(&st, now);
         glib::ControlFlow::Break
     });
 }
@@ -1124,6 +1158,9 @@ fn close_folder(st: &Shared) {
 
 fn moved(st: &Shared, x: f64, y: f64) {
     let mut s = st.borrow_mut();
+    if !s.open {
+        return;
+    }
     let now = glib::monotonic_time();
     if s.drag.is_none() {
         let Some((px, py, Hit::Item(i))) = s.press else { return };
@@ -1622,6 +1659,13 @@ mod tests {
         // Saved as JSON, read back the same.
         let text = serde_json::to_string(&out).unwrap();
         assert_eq!(serde_json::from_str::<Vec<Slot>>(&text).unwrap(), out);
+    }
+
+    #[test]
+    fn closing_waits_for_the_fade_and_not_for_icons_that_are_no_longer_drawn() {
+        assert!(super::goes_on(true, false, true) && super::goes_on(false, true, true));
+        assert!(!super::goes_on(false, false, true), "an unseen grid would take every click");
+        assert!(!super::goes_on(true, false, false));
     }
 
     #[test]
