@@ -44,6 +44,7 @@ pub struct Config {
     pub dock_drag_to_open: bool,
     pub dock_trash: bool,
     pub dock_recent: bool,
+    pub dock_downloads: bool,
     pub dock_trash_reveal: bool,
     pub dock_badges: bool,
     pub dock_icons: String,
@@ -72,6 +73,21 @@ pub struct Config {
     pub notch_close: String,
     pub spaces_close: String,
     pub spaces_always: i64,
+    /// What the workspace pill shows: "numbers", one for each of `spaces_count`, or "dots" for the
+    /// workspaces in use.
+    pub spaces_marks: String,
+    pub spaces_count: i64,
+    /// How the mark of the active workspace moves: "stretch", "slide" or "fade".
+    pub spaces_glide: String,
+    /// Pointing at the clock in the notch shows the workspaces.
+    pub spaces_hover: bool,
+    /// Where Super+Tab shows the workspaces: "center" or "corner".
+    pub overview_place: String,
+    /// What windows look like in the overview: "live", "still" or "icons".
+    pub overview_windows: String,
+    pub overview_size: String,
+    /// How the overview opens: "grow" (out of the workspace pill), "fade" or "none".
+    pub overview_open: String,
     pub control_close: String,
     pub calendar_close: String,
     pub notifications: bool,
@@ -224,6 +240,7 @@ impl Default for Config {
             dock_drag_to_open: false,
             dock_trash: true,
             dock_recent: true,
+            dock_downloads: true,
             dock_trash_reveal: true,
             dock_badges: true,
             dock_icons: "light".into(),
@@ -250,6 +267,14 @@ impl Default for Config {
             notch_close: "leave".into(),
             spaces_close: "leave".into(),
             spaces_always: 0,
+            spaces_marks: "numbers".into(),
+            spaces_count: 10,
+            spaces_glide: "stretch".into(),
+            spaces_hover: true,
+            overview_place: "center".into(),
+            overview_windows: "live".into(),
+            overview_size: "medium".into(),
+            overview_open: "grow".into(),
             control_close: "leave".into(),
             calendar_close: "leave".into(),
             notifications: true,

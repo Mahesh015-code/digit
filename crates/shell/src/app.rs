@@ -718,7 +718,7 @@ impl App {
                 launcher.refresh_caret();
             }
         }
-        let restyle = before.style != next.style || before.under != next.under || before.menubar != next.menubar || before.menubar_hide != next.menubar_hide || before.bar_spaces != next.bar_spaces || before.notch_spaces != next.notch_spaces;
+        let restyle = before.style != next.style || before.under != next.under || before.menubar != next.menubar || before.menubar_hide != next.menubar_hide || before.bar_spaces != next.bar_spaces || before.notch_spaces != next.notch_spaces || before.space_numbers != next.space_numbers || before.space_glide != next.space_glide;
         if before.surface != next.surface || before.ui_accent != next.ui_accent || restyle || effects_changed {
             self.set_roles(self.roles.get());
         }

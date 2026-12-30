@@ -119,9 +119,9 @@ pub(crate) fn controlled(key: &str) -> Option<&'static str> {
 /// `still`: Compositor animations is off, which stops the compositor's animations on its own.
 fn controlled_in(key: &str, motion: bool, effects: bool, still: bool) -> Option<&'static str> {
     match key {
-        "smooth_scroll" | "smooth_caret" | "intro" | "intro_sound" | "compositor_motion" | "hypr_window_anim" | "hypr_workspace_anim" | "niri_motion" | "desktop_motion" | "desktop_lyrics_beat" | "desktop_glow" | "desktop_snow" | "lock_motion" if motion => Some("Off while Reduce motion is on"),
+        "smooth_scroll" | "smooth_caret" | "intro" | "intro_sound" | "compositor_motion" | "hypr_window_anim" | "hypr_workspace_anim" | "niri_motion" | "desktop_motion" | "desktop_lyrics_beat" | "desktop_glow" | "desktop_snow" | "lock_motion" | "spaces_glide" | "overview_open" | "hypr_motion" | "hypr_motion_speed" if motion => Some("Off while Reduce motion is on"),
         key if motion && Part::ALL.iter().any(|p| p.key() == key) => Some("Off while Reduce motion is on"),
-        "hypr_window_anim" | "hypr_workspace_anim" | "niri_motion" if still => Some("Off while Compositor animations is off"),
+        "hypr_window_anim" | "hypr_workspace_anim" | "hypr_motion" | "hypr_motion_speed" | "niri_motion" if still => Some("Off while Compositor animations is off"),
         "hypr_blur" | "hypr_shadow" | "menubar_look" | "desktop_glow" | "desktop_snow" if effects => Some("Off while Reduce effects is on"),
         _ => None,
     }
@@ -219,6 +219,7 @@ impl Choice {
 
 fn choice_value(key: &str, value: &str) -> toml::Value {
     if key == "spaces_always" { toml::Value::Integer(value.parse::<i64>().unwrap_or(0).clamp(0, 10)) }
+    else if key == "spaces_count" { toml::Value::Integer(if value == "5" { 5 } else { 10 }) }
     else if key == "wallpaper_every" { toml::Value::Integer(value.parse::<i64>().unwrap_or(0).clamp(0, 10_080)) }
     else { toml::Value::String(value.to_string()) }
 }
@@ -686,7 +687,7 @@ pub fn sections(page: &str) -> &'static [Section] {
     match page {
         "appearance" => &[shell_look, app_look, roundness, window_buttons, app_themes, effects],
         "dock" => &[dock],
-        "notch" => &[notch, menu_bar, workspaces],
+        "notch" => &[notch, menu_bar, workspaces, overview],
         "desktop" => &[crate::wallpaper::section_for, desktop, desktop_effects, screen_edges],
         "spotlight" => &[search, scopes, clipboard],
         "compositor" => &[session],
@@ -1135,6 +1136,7 @@ fn dock(body: &gtk::Box, t: &toml::Table) {
     }
     toggle(&dock, "apps", "Apps button", &kit::keybinds::shown("appgrid").map_or(String::new(), |k| format!("{k} opens them too")), "dock_apps", prefs::get_bool(t, "dock_apps", true));
     toggle(&dock, "history", "Recent files", "", "dock_recent", prefs::get_bool(&t, "dock_recent", true));
+    toggle(&dock, "download", "Downloads", "Shows how far they are and opens the newest", "dock_downloads", prefs::get_bool(t, "dock_downloads", true));
     toggle(&dock, "notifications", "Notification badges", "", "dock_badges", prefs::get_bool(&t, "dock_badges", true));
 }
 
@@ -1353,7 +1355,30 @@ fn workspaces(body: &gtk::Box, t: &toml::Table) {
     let items = SPACES.iter().map(|(v, name)| (*name, kit::pictures::menubar_spaces(v).upcast())).collect();
     tiles(&card, "workspaces", "Workspace pill", "", items, SPACES.iter().position(|s| s.0 == current).unwrap_or(0), |i| save("menubar_spaces", toml::Value::String(SPACES[i].0.into())));
     let always = t.get("spaces_always").and_then(toml::Value::as_integer).unwrap_or(0).clamp(0, 10).to_string();
-    choice(&card, "push_pin", "Always show", "In the Workspaces panel, even when empty", "spaces_always", &[("0", "Used only"), ("2", "1–2"), ("3", "1–3"), ("4", "1–4"), ("5", "1–5"), ("6", "1–6"), ("7", "1–7"), ("8", "1–8"), ("9", "1–9"), ("10", "1–10")], &always);
+    const MARKS: [(&str, &str); 2] = [("numbers", "Numbers"), ("dots", "Dots")];
+    let current = prefs::get_str(t, "spaces_marks", "numbers");
+    let items = MARKS.iter().map(|(v, name)| (*name, kit::pictures::spaces_marks(v).upcast())).collect();
+    tiles(&card, "counter_1", "Workspace marks", "", items, MARKS.iter().position(|m| m.0 == current).unwrap_or(0), |i| save("spaces_marks", toml::Value::String(MARKS[i].0.into())));
+    let count = if t.get("spaces_count").and_then(toml::Value::as_integer).unwrap_or(10) <= 5 { "5" } else { "10" };
+    choice(&card, "format_list_numbered", "How many", "Numbers in the pill, and workspaces in the overview", "spaces_count", &[("5", "5"), ("10", "10")], count);
+    choice(&card, "animation", "Highlight", "How it moves to another workspace", "spaces_glide", &[("stretch", "Stretch"), ("slide", "Slide"), ("fade", "Fade")], &prefs::get_str(t, "spaces_glide", "stretch"));
+    toggle(&card, "arrow_selector_tool", "Show on hover", "Point at the clock, then scroll or click to switch", "spaces_hover", prefs::get_bool(t, "spaces_hover", true));
+    choice(&card, "push_pin", "Always show", "In the corner panel, even when empty", "spaces_always", &[("0", "Used only"), ("2", "1–2"), ("3", "1–3"), ("4", "1–4"), ("5", "1–5"), ("6", "1–6"), ("7", "1–7"), ("8", "1–8"), ("9", "1–9"), ("10", "1–10")], &always);
+}
+
+/// The overview Super+Tab opens.
+fn overview(body: &gtk::Box, t: &toml::Table) {
+    let card = section(body, "Workspace overview");
+    let s = |key: &str, def: &str| prefs::get_str(t, key, def);
+    let place = choice(&card, "grid_view", "Place", "Opens with Super+Tab, or a right click on the workspace pill", "overview_place", &[("center", "Center"), ("corner", "Corner")], &s("overview_place", "center"));
+    let rows = [
+        choice(&card, "preview", "Windows", "Live pictures use some power while it's open", "overview_windows", &[("live", "Live"), ("still", "Still"), ("icons", "Icons only")], &s("overview_windows", "live")),
+        choice(&card, "zoom_out_map", "Size", "", "overview_size", &[("small", "Small"), ("medium", "Medium"), ("large", "Large")], &s("overview_size", "medium")),
+        choice(&card, "open_in_full", "Opening", "", "overview_open", &[("grow", "Grow from the pill"), ("fade", "Fade"), ("none", "None")], &s("overview_open", "grow")),
+    ];
+    for r in &rows {
+        place.enable_when(&r.row, |v| v == "center");
+    }
 }
 
 /// What each screen corner opens, set on a picture of a screen: each corner is a button that
@@ -2854,6 +2879,7 @@ mod tests {
         assert_eq!(super::choice_value("spaces_always", "2"), toml::Value::Integer(2));
         assert_eq!(super::choice_value("spaces_always", "0"), toml::Value::Integer(0));
         assert_eq!(super::choice_value("spaces_always", "99"), toml::Value::Integer(10));
+        assert_eq!([super::choice_value("spaces_count", "5"), super::choice_value("spaces_count", "10")], [toml::Value::Integer(5), toml::Value::Integer(10)]);
         assert_eq!(super::choice_value("spaces_close", "leave"), toml::Value::String("leave".into()));
     }
 
@@ -2907,7 +2933,7 @@ mod reduction_tests {
 
     #[test]
     fn each_child_is_controlled_only_by_its_own_master() {
-        for (key, motion) in [("smooth_scroll", true), ("smooth_caret", true), ("intro", true), ("intro_sound", true), ("compositor_motion", true), ("hypr_window_anim", true), ("hypr_workspace_anim", true), ("niri_motion", true), ("desktop_lyrics_beat", true), ("button_motion", true), ("dock_glide_motion", true), ("snap_motion", true), ("hypr_shadow", false), ("hypr_blur", false), ("menubar_look", false)] {
+        for (key, motion) in [("smooth_scroll", true), ("smooth_caret", true), ("intro", true), ("intro_sound", true), ("compositor_motion", true), ("hypr_window_anim", true), ("hypr_workspace_anim", true), ("niri_motion", true), ("hypr_motion", true), ("spaces_glide", true), ("overview_open", true), ("desktop_lyrics_beat", true), ("button_motion", true), ("dock_glide_motion", true), ("snap_motion", true), ("hypr_shadow", false), ("hypr_blur", false), ("menubar_look", false)] {
             assert_eq!(controlled_in(key, false, false, false), None);
             assert_eq!(controlled_in(key, !motion, motion, false), None);
             assert_eq!(controlled_in(key, motion, !motion, false), Some(if motion { "Off while Reduce motion is on" } else { "Off while Reduce effects is on" }));
@@ -2923,7 +2949,7 @@ mod reduction_tests {
 
     #[test]
     fn compositor_animations_off_greys_only_the_compositor_animations() {
-        for key in ["hypr_window_anim", "hypr_workspace_anim", "niri_motion"] {
+        for key in ["hypr_window_anim", "hypr_workspace_anim", "hypr_motion", "hypr_motion_speed", "niri_motion"] {
             assert_eq!(controlled_in(key, false, false, true), Some("Off while Compositor animations is off"));
             assert_eq!(controlled_in(key, true, false, true), Some("Off while Reduce motion is on"));
         }

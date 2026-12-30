@@ -494,6 +494,8 @@ fn hypr_events(tx: async_channel::Sender<Feed>) {
                             return;
                         }
                     }
+                    // The overview's own pictures of windows aren't sharing.
+                    "screencast" if data.ends_with(",window") && crate::windowshot::casting() => {}
                     "screencast" => {
                         let n = usize::from(data.starts_with('1'));
                         if n > casts && capture_tool_running() {

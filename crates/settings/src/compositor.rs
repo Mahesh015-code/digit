@@ -89,6 +89,8 @@ pub fn build() -> gtk::Widget {
         let items = SWITCHES.iter().map(|(v, name)| (*name, kit::pictures::workspace_motion(v).upcast())).collect();
         let row = tiles(&motion, "view_carousel", "Switching workspaces", detail.unwrap_or(""), items, SWITCHES.iter().position(|o| o.0 == current).unwrap_or(0), |i| save("hypr_workspace_anim", toml::Value::String(SWITCHES[i].0.into())));
         crate::desktop::controlled_row(&row, "hypr_workspace_anim", "");
+        choice(&motion, "animation", "Motion", "Quickshell moves like end-4's dotfiles", "hypr_motion", &[("digit", "Digit"), ("quickshell", "Quickshell")], &s("hypr_motion", "digit"));
+        choice(&motion, "speed", "Speed", "", "hypr_motion_speed", &[("slow", "Slow"), ("normal", "Normal"), ("fast", "Fast")], &s("hypr_motion_speed", "normal"));
         body.append(&motion);
     }
 

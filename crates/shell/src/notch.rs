@@ -259,6 +259,8 @@ struct View {
     space_scroll: Cell<f64>,
     /// The workspace pill when it shows in the notch instead of beside the logo.
     pill: crate::strip::Spaces,
+    /// The pointer is over it, or over the clock it takes the place of.
+    on_pill: bool,
     space_aim: Cell<Option<(u64, i64)>>,
     /// Fades the media spot back in after flipping between the call and the player.
     flip: Tween,
@@ -412,6 +414,7 @@ impl Notch {
             media_over_call: std::cell::Cell::new(false),
             space_scroll: Cell::new(0.0),
             pill: crate::strip::Spaces::default(),
+            on_pill: false,
             space_aim: Cell::new(None),
             flip: Tween::still(1.0),
             tuning: false,
@@ -605,6 +608,18 @@ impl Notch {
             }
         });
         canvas.add_controller(click);
+        // The other button on the workspaces shows them all.
+        let menu = gtk::GestureClick::new();
+        menu.set_button(gdk::BUTTON_SECONDARY);
+        let weak = Rc::downgrade(&self.0);
+        menu.connect_released(move |_, _, _, _| {
+            let Some(v) = weak.upgrade() else { return };
+            let on = { let v = v.borrow(); (v.pill.showing() && v.over_pill(App::now())).then(|| (v.app.clone(), v.output.clone())) };
+            if let Some((app, output)) = on {
+                crate::spaces::show_on(&app, Some(output));
+            }
+        });
+        canvas.add_controller(menu);
         let drag = gtk::GestureDrag::new();
         let weak = Rc::downgrade(&self.0);
         drag.connect_drag_begin(move |g, x, y| {
@@ -677,14 +692,16 @@ impl Notch {
                     });
                     return;
                 }
+                if zone == Zone::Spaces && button == gdk::BUTTON_SECONDARY {
+                    let (app, output) = { let v = v.borrow(); (v.app.clone(), v.output.clone()) };
+                    crate::spaces::show_on(&app, Some(output));
+                    return;
+                }
                 if zone == Zone::Spaces {
                     // A dot in the workspace pill switches to its workspace.
                     let picked = target.hovered_space().and_then(|i| v.borrow().spaces().0.get(i).cloned());
                     if let Some(space) = picked {
-                        glib::spawn_future_local(async move {
-                            // The empty one after the last may not exist yet: make it on this screen.
-                            let _ = gtk::gio::spawn_blocking(move || if space.filled || space.active { kit::wm::focus_space(space.id) } else { kit::wm::focus_space_index(space.idx, &space.output) }).await;
-                        });
+                        go_to(space);
                     }
                     return;
                 }
@@ -982,6 +999,20 @@ impl Notch {
         }
     }
 
+    /// Where the workspace pill is on `output`'s screen, or would be: over the clock.
+    pub fn pill_on(&self, output: &str) -> Option<(f64, f64, f64, f64)> {
+        let v = self.0.borrow();
+        if v.output != output { return None; }
+        let (screen, tall) = (v.monitor.geometry().width() as f64, 28.0);
+        let origin = (screen - v.window.width() as f64) / 2.0;
+        let y = (v.header() - tall) / 2.0 + if v.app.floating() { v.app.lift() } else { 0.0 };
+        let beside = v.strip.as_ref().filter(|_| !v.pill_in_notch());
+        Some(match beside.and_then(|st| st.zone_x(crate::strip::Zone::Spaces).zip(st.zone_end(crate::strip::Zone::Spaces))) {
+            Some((l, r)) => (origin + l, y, r - l, tall),
+            None => { let w = v.pill.width().max(v.clock_width()); ((screen - w) / 2.0, y, w, tall) }
+        })
+    }
+
     pub fn restyle(&self) {
         let app = self.0.borrow().app.clone();
         let (wide, floating, reserve, header) = (app.wide(), app.floating(), app.reserve(), app.header());
@@ -1193,6 +1224,13 @@ impl View {
         let clock = CENTRE + (self.clock_width() - self.text_width("00:00", 16.0, Face::Number(500))).max(0.0);
         // A workspace pill wider than the clock widens the island while it shows.
         if self.pill.showing() { clock.max(self.pill.width() + 2.0 * PILL_MARGIN) } else { clock }
+    }
+
+    /// The pointer is where the workspace pill shows, or would: over the clock of a closed notch.
+    fn over_pill(&self, now: i64) -> bool {
+        let half = if self.pill.showing() { self.pill.width() } else { self.centre() } / 2.0;
+        self.app.prefs.borrow().spaces_hover && self.pill_in_notch() && matches!(self.target(now), Head::Idle(_))
+            && self.pointer.is_some_and(|(x, y)| y >= 0.0 && y <= self.header() && (x - CX).abs() <= half)
     }
 
     /// The workspace pill shows in the notch: chosen in Settings, or when there is no top bar to
@@ -1412,6 +1450,10 @@ impl View {
 
     fn spaces(&self) -> (Vec<crate::compositor::Space>, usize) {
         let all = self.app.spaces.borrow();
+        let count = self.app.prefs.borrow().space_numbers;
+        if count > 0 && kit::wm::which() != kit::wm::Wm::Niri {
+            return numbered(&all, &self.output, count);
+        }
         let list: Vec<_> = all.iter().filter(|s| s.output == self.output && (s.filled || s.active)).cloned().collect();
         let active = list.iter().position(|s| s.active).unwrap_or(0);
         (with_next(list, &all, &self.output), active)
@@ -1507,9 +1549,14 @@ impl View {
             let in_notch = self.pill_in_notch();
             let covered = list.iter().any(|s| s.covered);
             let filled: Vec<bool> = list.iter().map(|s| s.filled).collect();
+            let marks = {
+                let p = self.app.prefs.borrow();
+                crate::strip::Marks { numbers: if p.space_numbers > 0 { list.iter().map(|s| s.idx).collect() } else { Vec::new() }, glide: p.space_glide }
+            };
             if let Some(st) = &self.strip {
-                st.set_spaces(if in_notch { Vec::new() } else { filled.clone() }, active, always && !in_notch, covered);
+                st.set_spaces(marks.clone(), if in_notch { Vec::new() } else { filled.clone() }, active, always && !in_notch, covered);
             }
+            self.pill.mark(marks);
             self.pill.update(if in_notch { filled } else { Vec::new() }, active, false, covered, now);
         }
         let want = self.target(now);
@@ -2066,6 +2113,13 @@ impl Default for Canvas {
     }
 }
 
+/// Goes to `space`, which may not exist yet: it's then made on its screen.
+fn go_to(space: crate::compositor::Space) {
+    glib::spawn_future_local(async move {
+        let _ = gtk::gio::spawn_blocking(move || if space.filled || space.active { kit::wm::focus_space(space.id) } else { kit::wm::focus_space_index(space.idx, &space.output) }).await;
+    });
+}
+
 fn lifted(v: &Rc<RefCell<View>>, y: f64) -> f64 {
     y - v.try_borrow().map(|v| v.content_lift(App::now())).unwrap_or(0.0)
 }
@@ -2111,6 +2165,27 @@ mod tests {
 
 }
 
+/// The `count` workspace numbers `output` is among, the active one's page of them, whether they
+/// exist yet or not, and which of them is active. A number another screen uses is left out:
+/// going there would leave this one.
+fn numbered(all: &[crate::compositor::Space], output: &str, count: u64) -> (Vec<crate::compositor::Space>, usize) {
+    let active = all.iter().find(|s| s.output == output && s.active).map_or(1, |s| s.idx.max(1));
+    let first = crate::overview::page(active, count);
+    let list: Vec<_> = (first..first + count)
+        .filter_map(|idx| match all.iter().find(|s| s.idx == idx) {
+            Some(s) => (s.output == output).then(|| s.clone()),
+            None => Some(empty_space(idx, output)),
+        })
+        .collect();
+    let at = list.iter().position(|s| s.idx == active).unwrap_or(0);
+    (list, at)
+}
+
+/// A workspace that isn't there until it's gone to.
+fn empty_space(idx: u64, output: &str) -> crate::compositor::Space {
+    crate::compositor::Space { id: idx, idx, output: output.to_string(), active: false, focused: false, filled: false, covered: false, tiled: false, full: false }
+}
+
 /// The workspaces in use on `output`, and when the active one is the last of them and has
 /// windows, an empty one after it: the place a step to the right goes. niri keeps that empty
 /// workspace already; on Hyprland it's the next number no other screen is using.
@@ -2122,7 +2197,7 @@ fn with_next(mut list: Vec<crate::compositor::Space>, all: &[crate::compositor::
         while all.iter().any(|s| s.idx == idx) {
             idx += 1;
         }
-        crate::compositor::Space { id: idx, idx, output: output.to_string(), active: false, focused: false, filled: false, covered: false, tiled: false, full: false }
+        empty_space(idx, output)
     });
     list.push(next);
     list
@@ -2130,7 +2205,7 @@ fn with_next(mut list: Vec<crate::compositor::Space>, all: &[crate::compositor::
 
 #[cfg(test)]
 mod next_space_tests {
-    use super::with_next;
+    use super::{numbered, with_next};
     use crate::compositor::Space;
 
     fn space(idx: u64, output: &str, active: bool, filled: bool) -> Space {
@@ -2164,6 +2239,18 @@ mod next_space_tests {
         all.push(Space { id: 42, idx: 4, output: "eDP-1".into(), active: false, focused: false, filled: false, covered: false, tiled: false, full: false });
         let list: Vec<Space> = all.iter().filter(|s| s.filled || s.active).cloned().collect();
         assert_eq!(with_next(list, &all, "eDP-1").last().map(|s| s.id), Some(42));
+    }
+
+    #[test]
+    fn numbers_show_the_whole_page_the_active_workspace_is_on() {
+        let all = [space(2, "A", true, true), space(4, "A", false, true), space(5, "B", true, true)];
+        let (list, at) = numbered(&all, "A", 10);
+        assert_eq!(list.iter().map(|s| s.idx).collect::<Vec<_>>(), [1, 2, 3, 4, 6, 7, 8, 9, 10], "5 is on another screen");
+        assert_eq!((list[at].idx, list.iter().filter(|s| s.filled).map(|s| s.idx).collect::<Vec<_>>()), (2, vec![2, 4]));
+        let (list, at) = numbered(&[space(12, "A", true, false)], "A", 10);
+        assert_eq!((list[0].idx, list.len(), list[at].idx), (11, 10, 12));
+        assert_eq!(numbered(&[space(5, "A", true, false)], "A", 5).0.len(), 5);
+        assert_eq!(numbered(&[], "A", 5).1, 0);
     }
 
     #[test]

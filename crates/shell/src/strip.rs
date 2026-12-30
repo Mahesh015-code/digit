@@ -14,11 +14,18 @@ const STEP: f64 = 16.0;
 const PILL: f64 = 17.0;
 const PILL_H: f64 = 8.0;
 const EDGE: f64 = 10.0;
+/// The same with numbers: text size, distance between centres, the active mark's size.
+const FIGURE: f64 = 13.0;
+const FIGURE_STEP: f64 = 24.0;
+const FIGURE_PILL: f64 = 22.0;
+const FIGURE_EDGE: f64 = 4.0;
 /// What the mark of an open special workspace adds to the row, and its glyph's size.
 const OVER: f64 = 20.0;
 const OVER_ICON: f64 = 16.0;
 /// How long the active pill takes to flow to its new workspace, and how long the row stays out.
 const MORPH: i64 = 520_000;
+/// How long it stays once the pointer that brought it out has left.
+const LINGER: i64 = 220_000;
 const HOLD: i64 = 1_500_000;
 const NUM: f64 = 14.5;
 const ICON: f64 = 18.5;
@@ -59,10 +66,29 @@ pub struct Look {
     pub bare: bool,
 }
 
+/// How the active mark gets to another workspace.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Glide {
+    #[default]
+    Stretch,
+    Slide,
+    Fade,
+}
+
+/// How the workspaces in the pill are marked: with their numbers, or dots when there are none.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Marks {
+    pub numbers: Vec<u64>,
+    pub glide: Glide,
+}
+
 /// The workspace pill: which workspaces exist on this output (and whether they hold windows),
 /// which is active, and the motion of the active mark between them.
 pub struct Spaces {
     list: Vec<bool>,
+    marks: Marks,
+    /// The pointer is on it, which keeps it out.
+    held: bool,
     active: usize,
     from: f64,
     moved: i64,
@@ -83,7 +109,7 @@ pub struct Spaces {
 
 impl Default for Spaces {
     fn default() -> Self {
-        Self { list: Vec::new(), active: 0, from: 0.0, moved: 0, always: false, shown: false, open: kit::motion::Tween::still(0.0), span: kit::motion::Tween::still(0.0), covered: false, over: kit::motion::Tween::still(0.0), until: 0, ticking: false }
+        Self { list: Vec::new(), marks: Marks::default(), held: false, active: 0, from: 0.0, moved: 0, always: false, shown: false, open: kit::motion::Tween::still(0.0), span: kit::motion::Tween::still(0.0), covered: false, over: kit::motion::Tween::still(0.0), until: 0, ticking: false }
     }
 }
 
@@ -107,15 +133,48 @@ fn ends(from: f64, to: f64, t: f64) -> (f64, f64) {
 
 impl Spaces {
     fn at(&self, now: i64) -> (f64, f64) {
-        let t = if kit::motion::reduced() { 1.0 } else { (now - self.moved) as f64 / MORPH as f64 };
-        ends(self.from, self.active as f64, t)
+        let (t, to) = (self.moving(now), self.active as f64);
+        match self.marks.glide {
+            Glide::Stretch => ends(self.from, to, t),
+            Glide::Slide => { let p = self.from + (to - self.from) * ease_out(t); (p, p) }
+            Glide::Fade => (to, to),
+        }
+    }
+
+    /// How far the active mark's move is along, 0 to 1.
+    fn moving(&self, now: i64) -> f64 {
+        if kit::motion::reduced() { 1.0 } else { ((now - self.moved) as f64 / MORPH as f64).clamp(0.0, 1.0) }
+    }
+
+    fn numbered(&self) -> bool {
+        !self.marks.numbers.is_empty()
+    }
+
+    /// From one mark's centre to the next, the active mark's width, and the room at either end.
+    fn pitch(&self) -> (f64, f64, f64) {
+        if self.numbered() { (FIGURE_STEP, FIGURE_PILL, FIGURE_EDGE) } else { (STEP, PILL, EDGE) }
+    }
+
+    /// Takes how the workspaces are marked; whether that changed.
+    pub fn mark(&mut self, marks: Marks) -> bool {
+        let changed = self.marks != marks;
+        self.marks = marks;
+        changed
+    }
+
+    /// Keeps the pill out while the pointer is on it. The next `update` acts on it.
+    pub fn hold(&mut self, on: bool, now: i64) {
+        if self.held && !on {
+            self.until = self.until.max(now + LINGER);
+        }
+        self.held = on;
     }
 
     /// Takes the workspaces on this output. When the active one moves the pill opens (unless it
     /// is always shown) and the active mark slides to its new place. False when nothing changed.
     pub fn update(&mut self, list: Vec<bool>, active: usize, always: bool, covered: bool, now: i64) -> bool {
         let covered = covered && !list.is_empty();
-        if self.list == list && self.active == active && self.always == always && self.covered == covered {
+        if self.list == list && self.active == active && self.always == always && self.covered == covered && (!self.held || self.shown) {
             return false;
         }
         let first = self.list.is_empty();
@@ -137,7 +196,7 @@ impl Spaces {
             self.covered = covered;
         }
         self.always = always;
-        let want = always || covered || (moved || self.shown) && now < self.until;
+        let want = always || covered || self.held || (moved || self.shown) && now < self.until;
         if want != self.shown {
             if want {
                 // An even curve: a sharp decelerating one does most of the change in the first frames.
@@ -161,7 +220,7 @@ impl Spaces {
     /// Advances to `now`: folds the pill once the switch has been on screen long enough. True
     /// while anything still moves.
     pub fn step(&mut self, now: i64) -> bool {
-        let folds = !self.always && !self.covered;
+        let folds = !self.always && !self.covered && !self.held;
         if self.shown && folds && now >= self.until {
             self.open.go(0.0, now, 380, kit::motion::STANDARD);
             self.shown = false;
@@ -181,50 +240,63 @@ impl Spaces {
 
     /// The pill's width when fully open, once any workspace joining or leaving has settled.
     pub fn width(&self) -> f64 {
-        if self.list.is_empty() { 0.0 } else { 2.0 * EDGE + (self.list.len() - 1) as f64 * STEP + PILL + if self.covered { OVER } else { 0.0 } }
+        let (step, pill, edge) = self.pitch();
+        if self.list.is_empty() { 0.0 } else { 2.0 * edge + (self.list.len() - 1) as f64 * step + pill + if self.covered { OVER } else { 0.0 } }
     }
 
     /// The pill's width when fully open, as drawn at `now`.
     pub fn width_at(&self, now: i64) -> f64 {
         let n = self.span.value(now).max(0.0);
-        if n < 0.001 { 0.0 } else { 2.0 * EDGE + (n - 1.0).max(0.0) * STEP + PILL + OVER * self.over.value(now) }
+        let (step, pill, edge) = self.pitch();
+        if n < 0.001 { 0.0 } else { 2.0 * edge + (n - 1.0).max(0.0) * step + pill + OVER * self.over.value(now) }
     }
 
-    /// The workspace whose dot is `x` into the pill.
-    fn dot_at(&self, x: f64) -> Option<usize> {
+    /// The workspace whose mark is `x` into the pill.
+    pub fn dot_at(&self, x: f64) -> Option<usize> {
         let n = self.list.len();
         if n == 0 || self.special_at(x) { return None; }
-        Some((((x - EDGE - PILL / 2.0) / STEP).round().max(0.0) as usize).min(n - 1))
+        let (step, pill, edge) = self.pitch();
+        Some((((x - edge - pill / 2.0) / step).round().max(0.0) as usize).min(n - 1))
     }
 
     /// Whether the open special workspace's mark is `x` into the pill.
-    fn special_at(&self, x: f64) -> bool {
-        self.covered && x >= self.width() - EDGE - OVER
+    pub fn special_at(&self, x: f64) -> bool {
+        self.covered && x >= self.width() - self.pitch().2 - OVER
     }
 
     /// Draws the workspace dots inside the pill that starts at `x0`, and the active mark: a bar of
     /// constant height that stretches toward the new workspace and settles there.
     /// With a special workspace open the row steps back for its mark, after the last dot.
     #[allow(clippy::too_many_arguments)]
-    pub fn draw(&self, s: &gtk::Snapshot, widget: &impl IsA<gtk::Widget>, cfg: &crate::config::Config, x0: f64, mid: f64, now: i64, ink: kit::palette::Rgb, accent: kit::palette::Rgb) {
+    pub fn draw(&self, s: &gtk::Snapshot, widget: &impl IsA<gtk::Widget>, cfg: &crate::config::Config, x0: f64, mid: f64, now: i64, ink: Rgb, (accent, on_accent): (Rgb, Rgb)) {
+        let (step, pill, edge) = self.pitch();
         let over = self.over.value(now).clamp(0.0, 1.0);
         if over > 0.002 {
             s.push_opacity(over);
-            draw::icon(s, widget, cfg, "layers", OVER_ICON * (0.7 + 0.3 * over), true, accent, x0 + self.width_at(now) - EDGE - OVER_ICON / 2.0, mid);
+            draw::icon(s, widget, cfg, "layers", OVER_ICON * (0.7 + 0.3 * over), true, accent, x0 + self.width_at(now) - edge - OVER_ICON / 2.0, mid);
             s.pop();
             s.push_opacity(1.0 - 0.6 * over);
         }
-        let first = x0 + EDGE + PILL / 2.0;
-        let at = |i: f64| first + i * STEP;
+        let first = x0 + edge + pill / 2.0;
+        let at = |i: f64| first + i * step;
         let (head, tail) = self.at(now);
         let (lo, hi) = (head.min(tail), head.max(tail));
+        // The active mark, and while it fades across also the one it leaves.
+        let t = if self.marks.glide == Glide::Fade { smooth(self.moving(now)) } else { 1.0 };
+        let mut lit = vec![(lo, hi, t)];
+        if t < 1.0 { lit.push((self.from, self.from, 1.0 - t)); }
+        if self.numbered() {
+            self.figures(s, widget, cfg, (at(0.0), mid), &lit, now, ink, (accent, on_accent));
+            if over > 0.002 { s.pop(); }
+            return;
+        }
         // A dot joining or leaving the row grows in or shrinks away while the pill resizes.
         let span = self.span.value(now).max(0.0);
         for k in 0..self.list.len().max(span.ceil() as usize) {
             let filled = self.list.get(k).copied().unwrap_or(false);
             let i = k as f64;
             let grow = smooth(span - i);
-            if grow < 0.01 || i >= lo - 0.45 && i <= hi + 0.45 {
+            if grow < 0.01 || t >= 1.0 && i >= lo - 0.45 && i <= hi + 0.45 {
                 continue;
             }
             let d = if filled { DOT } else { DOT * 0.8 } * (0.4 + 0.6 * grow);
@@ -232,9 +304,30 @@ impl Spaces {
             let c = at(i);
             draw::fill(s, &draw::round(c - d / 2.0, mid - d / 2.0, d, d, d / 2.0), color);
         }
-        let (l, r) = (at(lo) - PILL / 2.0, at(hi) + PILL / 2.0);
-        draw::fill(s, &draw::round(l, mid - PILL_H / 2.0, r - l, PILL_H, PILL_H / 2.0), accent);
+        for (lo, hi, a) in lit {
+            let (l, r) = (at(lo) - PILL / 2.0, at(hi) + PILL / 2.0);
+            draw::fill(s, &draw::round(l, mid - PILL_H / 2.0, r - l, PILL_H, PILL_H / 2.0), accent.alpha(accent.a * a));
+        }
         if over > 0.002 { s.pop(); }
+    }
+
+    /// The numbers, the first centred on `first`: bright where there are windows, faint where
+    /// there are none, and in the accent's ink as far as an active mark (`lit`) is under them.
+    #[allow(clippy::too_many_arguments)]
+    fn figures(&self, s: &gtk::Snapshot, widget: &impl IsA<gtk::Widget>, cfg: &crate::config::Config, (first, mid): (f64, f64), lit: &[(f64, f64, f64)], now: i64, ink: Rgb, (accent, on_accent): (Rgb, Rgb)) {
+        for &(lo, hi, a) in lit {
+            let w = (hi - lo) * FIGURE_STEP + FIGURE_PILL;
+            draw::fill(s, &draw::round(first + lo * FIGURE_STEP - FIGURE_PILL / 2.0, mid - FIGURE_PILL / 2.0, w, FIGURE_PILL, FIGURE_PILL / 2.0), accent.alpha(accent.a * a));
+        }
+        let span = self.span.value(now).max(0.0);
+        for (k, (n, &filled)) in self.marks.numbers.iter().zip(&self.list).enumerate() {
+            let i = k as f64;
+            let grow = smooth(span - i);
+            if grow < 0.01 { continue; }
+            let under = lit.iter().map(|&(lo, hi, a)| a * (1.0 - 2.0 * (lo - i).max(i - hi).max(0.0)).clamp(0.0, 1.0)).fold(0.0, f64::max);
+            let rest = ink.alpha(if filled { 0.92 } else { 0.36 } * grow);
+            draw::centered(s, widget, cfg, &n.to_string(), FIGURE, Face::Number(600), on_accent.mix(rest, under), first + i * FIGURE_STEP, mid);
+        }
     }
 }
 
@@ -470,11 +563,12 @@ impl Strip {
     /// The workspaces on this output changed. When the active one moves, the workspace pill opens
     /// beside the logo (unless it is always shown) and the active mark slides to its new place;
     /// the pill folds away again a moment later.
-    pub fn set_spaces(&self, list: Vec<bool>, active: usize, always: bool, covered: bool) {
+    pub fn set_spaces(&self, marks: Marks, list: Vec<bool>, active: usize, always: bool, covered: bool) {
         let imp = self.imp();
         {
             let mut sp = imp.spaces.borrow_mut();
-            if !sp.update(list, active, always, covered, App::now()) {
+            let marked = sp.mark(marks);
+            if !sp.update(list, active, always, covered, App::now()) && !marked {
                 return;
             }
             if std::mem::replace(&mut sp.ticking, true) {
@@ -662,7 +756,7 @@ impl Strip {
             pill(s, Zone::Spaces, x, pw, &|| {});
             s.push_rounded_clip(&shape);
             s.push_opacity(open);
-            imp.spaces.borrow().draw(s, self, cfg, x, mid, now, ink_main, pal.accent);
+            imp.spaces.borrow().draw(s, self, cfg, x, mid, now, ink_main, (pal.accent, pal.on_accent));
             s.pop();
             s.pop();
             if open > 0.5 {
@@ -917,5 +1011,60 @@ mod tests {
         assert!(!sp.showing());
         assert_eq!((sp.width(), sp.width_at(65_000_000)), (plain, plain));
         assert!(!sp.special_at(plain - EDGE));
+    }
+
+    fn numbers(n: u64, glide: Glide) -> Marks {
+        Marks { numbers: (1..=n).collect(), glide }
+    }
+
+    #[test]
+    fn a_click_on_a_number_finds_its_workspace() {
+        let mut sp = Spaces::default();
+        sp.mark(numbers(10, Glide::Stretch));
+        sp.update(vec![false; 10], 3, true, false, 0);
+        assert_eq!(sp.width(), 2.0 * FIGURE_EDGE + 9.0 * FIGURE_STEP + FIGURE_PILL);
+        for i in 0..10 {
+            let c = FIGURE_EDGE + FIGURE_PILL / 2.0 + i as f64 * FIGURE_STEP;
+            for x in [c - FIGURE_STEP / 2.0 + 0.5, c, c + FIGURE_STEP / 2.0 - 0.5] {
+                assert_eq!(sp.dot_at(x), Some(i));
+            }
+        }
+        assert_eq!((sp.dot_at(-3.0), sp.dot_at(999.0)), (Some(0), Some(9)));
+        assert!(sp.mark(Marks::default()) && !sp.mark(Marks::default()));
+        assert_eq!(sp.width(), 2.0 * EDGE + 9.0 * STEP + PILL);
+    }
+
+    #[test]
+    fn the_pointer_keeps_the_row_out_until_it_leaves() {
+        let mut sp = Spaces::default();
+        let row = || vec![true, true, false];
+        sp.update(row(), 0, false, false, 0);
+        assert!(!sp.showing());
+        sp.hold(true, 1_000_000);
+        assert!(sp.update(row(), 0, false, false, 1_000_000) && sp.showing());
+        assert!(!sp.update(row(), 0, false, false, 1_100_000), "only once");
+        sp.step(90_000_000);
+        assert!(sp.showing());
+        sp.hold(false, 90_000_000);
+        assert!(sp.step(90_000_000 + LINGER / 2) && sp.showing());
+        sp.step(90_000_000 + LINGER);
+        assert!(!sp.showing());
+    }
+
+    #[test]
+    fn the_highlight_stretches_slides_or_stays_put_to_fade() {
+        for glide in [Glide::Stretch, Glide::Slide, Glide::Fade] {
+            let mut sp = Spaces::default();
+            sp.mark(numbers(10, glide));
+            sp.update(vec![true; 10], 1, true, false, 0);
+            sp.update(vec![true; 10], 6, true, false, 10_000_000);
+            let (head, tail) = sp.at(10_000_000 + MORPH / 3);
+            match glide {
+                Glide::Stretch => assert!(head > tail + 1.0),
+                Glide::Slide => assert!(head == tail && head > 1.0 && head < 6.0),
+                Glide::Fade => assert_eq!((head, tail), (6.0, 6.0)),
+            }
+            assert_eq!(sp.at(10_000_000 + MORPH), (6.0, 6.0));
+        }
     }
 }

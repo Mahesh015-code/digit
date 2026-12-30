@@ -51,6 +51,9 @@ pub struct Win {
     pub output: String,
     pub rect: Option<(f64, f64, f64, f64)>,
     pub pid: Option<u32>,
+    /// Its identifier in Wayland's list of windows, which pictures of it are asked for by.
+    /// Only known on Hyprland.
+    pub stable: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -196,6 +199,7 @@ pub fn windows() -> Vec<Win> {
                     output: String::new(),
                     rect: None,
                     pid: w.get("pid").and_then(Value::as_u64).map(|p| p as u32),
+                    stable: String::new(),
                 })
             })
             .collect(),
@@ -227,6 +231,7 @@ pub fn windows() -> Vec<Win> {
                         output: name_of(c.get("monitor").and_then(Value::as_i64).unwrap_or(-1)),
                         rect: at.zip(size).map(|(a, s)| (a.0, a.1, s.0, s.1)),
                         pid: c.get("pid").and_then(Value::as_i64).filter(|p| *p > 0).map(|p| p as u32),
+                        stable: text(c, "stableId"),
                     })
                 })
                 .collect()
@@ -239,6 +244,21 @@ pub fn windows() -> Vec<Win> {
     }
     out.sort_by(|a, b| b.stamp.cmp(&a.stamp));
     out
+}
+
+/// The part of each output that's left to windows, x, y, width and height, by its name. Only
+/// known on Hyprland.
+pub fn areas() -> std::collections::HashMap<String, (f64, f64, f64, f64)> {
+    if which() != Wm::Hyprland { return Default::default(); }
+    hypr_outputs().iter().map(|m| (text(m, "name"), area(m))).collect()
+}
+
+fn area(m: &Value) -> (f64, f64, f64, f64) {
+    let at = |k: &str| m.get(k).and_then(Value::as_f64).unwrap_or(0.0);
+    let kept = |i: usize| m.get("reserved").and_then(|r| r.get(i)).and_then(Value::as_f64).unwrap_or(0.0);
+    let scale = if at("scale") > 0.0 { at("scale") } else { 1.0 };
+    let (w, h) = if at("transform") as i64 % 2 == 1 { (at("height"), at("width")) } else { (at("width"), at("height")) };
+    (at("x") + kept(0), at("y") + kept(1), (w / scale - kept(0) - kept(2)).max(1.0), (h / scale - kept(1) - kept(3)).max(1.0))
 }
 
 pub fn workspaces() -> Vec<Ws> {

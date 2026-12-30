@@ -22,6 +22,7 @@ pub struct DockPrefs {
     pub drag_to_open: bool,
     pub trash: bool,
     pub recent: bool,
+    pub downloads: bool,
     pub trash_reveal: bool,
     pub badges: bool,
     pub icons: String,
@@ -152,8 +153,44 @@ pub struct Prefs {
     pub notch_close: String,
     pub spaces_close: String,
     pub spaces_always: i64,
+    /// How many workspace numbers show, none for dots.
+    pub space_numbers: u64,
+    pub space_glide: crate::strip::Glide,
+    pub spaces_hover: bool,
+    pub overview: Overview,
     pub control_close: String,
     pub calendar_close: String,
+}
+
+/// The overview of the workspaces.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Overview {
+    /// In the middle of the screen, rather than the panel in a corner.
+    pub center: bool,
+    pub windows: Windows,
+    /// A workspace's size there, of the screen's.
+    pub scale: f64,
+    pub open: Opening,
+    pub count: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Windows {
+    Live,
+    Still,
+    Icons,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Opening {
+    Grow,
+    Fade,
+    None,
+}
+
+/// Workspaces come in fives: one row of the overview or two.
+fn space_count(n: i64) -> u64 {
+    if n <= 5 { 5 } else { 10 }
 }
 
 impl From<&Config> for Prefs {
@@ -168,6 +205,7 @@ impl From<&Config> for Prefs {
             drag_to_open: c.dock_drag_to_open,
             trash: c.dock_trash,
             recent: c.dock_recent,
+            downloads: c.dock_downloads,
             trash_reveal: c.dock_trash_reveal,
             badges: c.dock_badges,
             icons: c.dock_icons.clone(),
@@ -280,6 +318,16 @@ impl From<&Config> for Prefs {
             notch_close: c.notch_close.clone(),
             spaces_close: c.spaces_close.clone(),
             spaces_always: c.spaces_always.clamp(0, 10),
+            space_numbers: if c.spaces_marks == "dots" { 0 } else { space_count(c.spaces_count) },
+            space_glide: match c.spaces_glide.as_str() { "slide" => crate::strip::Glide::Slide, "fade" => crate::strip::Glide::Fade, _ => crate::strip::Glide::Stretch },
+            spaces_hover: c.spaces_hover,
+            overview: Overview {
+                center: c.overview_place != "corner",
+                windows: match c.overview_windows.as_str() { "still" => Windows::Still, "icons" => Windows::Icons, _ => Windows::Live },
+                scale: match c.overview_size.as_str() { "small" => 0.14, "large" => 0.22, _ => 0.18 },
+                open: match c.overview_open.as_str() { "fade" => Opening::Fade, "none" => Opening::None, _ => Opening::Grow },
+                count: space_count(c.spaces_count),
+            },
             control_close: c.control_close.clone(),
             calendar_close: c.calendar_close.clone(),
         }
@@ -472,10 +520,10 @@ mod persistence_tests {
     }
 
     #[test]
-    fn trash_and_recent_default_on_and_change_dock_preferences() {
+    fn trash_recent_and_downloads_default_on_and_change_dock_preferences() {
         let mut config: Config = toml::from_str("").unwrap();
         let before = Prefs::from(&config).dock;
-        assert!(config.dock_trash && config.dock_recent && before.trash && before.recent);
+        assert!(config.dock_trash && config.dock_recent && before.trash && before.recent && before.downloads);
         update(&mut config, "dock_trash = false").unwrap();
         let trash_off = Prefs::from(&config).dock;
         assert!(!trash_off.trash && trash_off.recent);
@@ -484,6 +532,8 @@ mod persistence_tests {
         let recent_off = Prefs::from(&config).dock;
         assert!(recent_off.trash && !recent_off.recent);
         assert_ne!(before, recent_off);
+        update(&mut config, "dock_downloads = false").unwrap();
+        assert!(!Prefs::from(&config).dock.downloads);
     }
 
     #[test]
@@ -516,5 +566,23 @@ mod persistence_tests {
             .env("DIGIT_CONFIG_TEST", "1").env("XDG_CONFIG_HOME", &root).output().unwrap();
         std::fs::remove_dir_all(root).unwrap();
         assert!(out.status.success(), "{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    }
+}
+
+#[cfg(test)]
+mod overview_tests {
+    use super::*;
+
+    #[test]
+    fn unknown_workspace_choices_fall_back_to_the_first() {
+        let read = |t: &str| Prefs::from(&toml::from_str::<Config>(t).unwrap());
+        let first = read("");
+        assert_eq!(first.overview, Overview { center: true, windows: Windows::Live, scale: 0.18, open: Opening::Grow, count: 10 });
+        assert_eq!((first.space_numbers, first.space_glide, first.spaces_hover), (10, crate::strip::Glide::Stretch, true));
+        let odd = read("spaces_marks = 'x'\nspaces_count = 99\nspaces_glide = 'x'\noverview_place = 'x'\noverview_windows = 'x'\noverview_size = 'x'\noverview_open = 'x'");
+        assert_eq!((odd.overview, odd.space_numbers, odd.space_glide), (first.overview, first.space_numbers, first.space_glide));
+        let other = read("spaces_marks = 'dots'\nspaces_count = -3\noverview_place = 'corner'\noverview_windows = 'icons'\noverview_open = 'none'");
+        assert_eq!((other.space_numbers, other.overview.count, other.overview.center), (0, 5, false));
+        assert_eq!((other.overview.windows, other.overview.open), (Windows::Icons, Opening::None));
     }
 }

@@ -467,6 +467,38 @@ fn spaces_pill(cr: &Cr, x: f64, cy: f64, solid: bool) {
     }
 }
 
+/// How the workspaces are marked in the pill: with "numbers" or "dots".
+pub fn spaces_marks(kind: &'static str) -> gtk::DrawingArea {
+    zoomed(ZOOM, move |cr, cw| {
+        let (w, y, c) = (56.0, BAND / 2.0, cw / 2.0);
+        notch_shape(cr, cw, w, BAND + 1.0, (0.0, 0.0, 0.0), 1.0);
+        for i in 0..5 {
+            let (x, on) = (c + (f64::from(i) - 2.0) * 9.0, i == 1);
+            let ink = if i < 3 { 0.92 } else { 0.4 };
+            if kind == "dots" {
+                cr.set_source_rgba(1.0, 1.0, 1.0, ink);
+                if on { rounded(cr, x - 4.0, y - 1.3, 8.0, 2.6, 1.3); } else { cr.arc(x, y, 1.2, 0.0, TAU); }
+                let _ = cr.fill();
+                continue;
+            }
+            if on {
+                cr.set_source_rgba(1.0, 1.0, 1.0, 0.95);
+                cr.arc(x, y, 4.2, 0.0, TAU);
+                let _ = cr.fill();
+            }
+            let figure = (i + 1).to_string();
+            cr.select_font_face("Rubik", gtk::cairo::FontSlant::Normal, gtk::cairo::FontWeight::Bold);
+            cr.set_font_size(5.4);
+            let shade = if on { 0.0 } else { 1.0 };
+            cr.set_source_rgba(shade, shade, shade, if on { 1.0 } else { ink });
+            if let Ok(e) = cr.text_extents(&figure) {
+                cr.move_to(x - e.x_bearing() - e.width() / 2.0, y - e.y_bearing() - e.height() / 2.0);
+                let _ = cr.show_text(&figure);
+            }
+        }
+    })
+}
+
 /// Where the workspace pill shows: "switch" beside the logo while switching (drawn as an
 /// outline), "always" there all the time, "notch" in the notch in place of the clock.
 pub fn menubar_spaces(mode: &'static str) -> gtk::DrawingArea {

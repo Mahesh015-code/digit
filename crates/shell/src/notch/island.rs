@@ -28,7 +28,7 @@ impl View {
             s.push_rounded_clip(&gsk::RoundedRect::from_rect(graphene::Rect::new(x as f32, (mid - 14.0) as f32, pw as f32, 28.0), 14.0_f64.min(pw / 2.0) as f32));
             s.push_opacity(ease((open - 0.2) / 0.8) * hush);
             // Drawn at full width and centred, so the dots stay put while the clip opens.
-            self.pill.draw(s, &self.canvas, &self.app.cfg, (CX - full / 2.0).round(), mid, now, pal.ink_main, pal.accent);
+            self.pill.draw(s, &self.canvas, &self.app.cfg, (CX - full / 2.0).round(), mid, now, pal.ink_main, (pal.accent, pal.on_accent));
             s.pop();
             s.pop();
             s.restore();

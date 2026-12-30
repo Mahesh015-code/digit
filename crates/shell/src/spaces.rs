@@ -20,12 +20,12 @@ const PER_ROW: usize = 4;
 const ROWS: usize = 3;
 const ICON: f64 = 30.0;
 const SURFACE_W: f64 = PER_ROW as f64 * CARD_W + (PER_ROW - 1) as f64 * GAP + 2.0 * PAD + FILLET;
-const CHIP_H: f64 = 32.0;
+pub const CHIP_H: f64 = 32.0;
 const CHIP_ICON: f64 = 18.0;
 const SURFACE_H: f64 = TOP + ROWS as f64 * CARD_H + (ROWS - 1) as f64 * GAP + GAP + CHIP_H + PAD + FILLET;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Target {
+pub enum Target {
     Id(u64),
     Index(u64),
 }
@@ -106,10 +106,30 @@ fn drag_window<'a>(cards: &'a [Card], drag: &Drag) -> Option<&'a (u64, String, O
 }
 
 /// A special workspace, shown as a small chip under the cards.
-struct Chip {
-    name: String,
+pub struct Chip {
+    pub name: String,
     shown: bool,
     icons: Vec<(String, Option<gdk::Paintable>)>,
+}
+
+impl Chip {
+    /// Draws it `w` wide at (x, y), `glow` of the way to hovered.
+    pub fn draw(&self, s: &gtk::Snapshot, paint: &Paint, cfg: &crate::config::Config, pal: &kit::palette::Palette, (x, y, w): (f64, f64, f64), glow: f64) {
+        let base = if self.shown { 0.15 } else { 0.08 };
+        draw::fill(s, &draw::round(x, y, w, CHIP_H, CHIP_H / 2.0), pal.ink_main.alpha(base + 0.06 * glow));
+        let ink = if self.shown { pal.accent } else { pal.ink_main };
+        draw::icon(s, paint, cfg, "stacks", 16.0, false, ink, x + 22.0, y + CHIP_H / 2.0);
+        let room = w - 40.0 - self.icons.len() as f64 * (CHIP_ICON + 4.0) - 12.0;
+        draw::text(s, paint, cfg, &self.name, 12.5, Face::Text(550), ink, x + 36.0, y + CHIP_H / 2.0, room.max(0.0), pango::Alignment::Left);
+        for (j, (app_id, icon)) in self.icons.iter().enumerate() {
+            let ix = x + w - 12.0 - (self.icons.len() - j) as f64 * (CHIP_ICON + 4.0) + 4.0;
+            let iy = y + (CHIP_H - CHIP_ICON) / 2.0;
+            match icon {
+                Some(p) => draw::paintable(s, p, ix, iy, CHIP_ICON),
+                None => draw::monogram(s, paint, cfg, &crate::apps::pretty(app_id), ix, iy, CHIP_ICON, pal.raised, pal.ink_main),
+            }
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -158,6 +178,9 @@ fn get(app: &Rc<App>) -> Shared {
 /// Super+Tab: the first press opens the panel; each press while it is open goes to the next
 /// workspace that is in use, wrapping around to the first.
 pub fn cycle(app: &Rc<App>) {
+    if app.prefs.borrow().overview.center {
+        return crate::overview::cycle(app);
+    }
     let st = get(app);
     if !st.borrow().open {
         show(&st, compositor::focused_output());
@@ -189,13 +212,14 @@ pub fn cycle(app: &Rc<App>) {
 
 /// The workspace after `at` among `used` (idx, id) pairs, by number in whatever order the cards
 /// are in, wrapping around to the lowest.
-fn next_used(used: &[(u64, u64)], at: Option<u64>) -> Option<(u64, u64)> {
+pub fn next_used(used: &[(u64, u64)], at: Option<u64>) -> Option<(u64, u64)> {
     let at = at?;
     let after = used.iter().copied().filter(|&(idx, _)| idx > at).min_by_key(|&(idx, _)| idx);
     after.or_else(|| used.iter().copied().min_by_key(|&(idx, _)| idx)).filter(|&(idx, _)| idx != at)
 }
 
 pub fn changed(_app: &App) {
+    crate::overview::changed();
     let st = ONE.with(|one| one.borrow().clone());
     if let Some(st) = st {
         let open = st.borrow().open;
@@ -208,6 +232,9 @@ pub fn changed(_app: &App) {
 }
 
 pub fn show_on(app: &Rc<App>, output: Option<String>) {
+    if app.prefs.borrow().overview.center {
+        return crate::overview::show_on(app, output);
+    }
     let st = get(app);
     if !st.borrow().open {
         show(&st, output);
@@ -455,13 +482,7 @@ fn load(st: &Shared, keep: bool) {
         s.drag = None;
         s.dropped = true;
     }
-    let output = s.output.clone();
-    s.chips = specials
-        .into_iter()
-        .filter(|sp| sp.output == output)
-        .take(PER_ROW)
-        .map(|sp| Chip { name: sp.name, shown: sp.shown, icons: sp.apps.iter().take(3).map(|a| (a.clone(), draw::app_icon(&apps, a, CHIP_ICON as i32, scale))).collect() })
-        .collect();
+    s.chips = chips(specials, &s.output, &apps, scale);
     if s.hot.is_some_and(|h| matches!(h, Spot::Special(k) if k >= s.chips.len())) {
         s.hot = None;
     }
@@ -470,6 +491,12 @@ fn load(st: &Shared, keep: bool) {
     if s.hot.is_some_and(|h| matches!(h, Spot::Card(i) | Spot::Window(i, _) if i >= n)) {
         s.hot = None;
     }
+}
+
+/// The special workspaces on `output`, as chips.
+pub fn chips(specials: Vec<kit::wm::Special>, output: &str, apps: &crate::apps::Apps, scale: i32) -> Vec<Chip> {
+    let here = specials.into_iter().filter(|sp| sp.output == output).take(PER_ROW);
+    here.map(|sp| Chip { name: sp.name, shown: sp.shown, icons: sp.apps.iter().take(3).map(|a| (a.clone(), draw::app_icon(apps, a, CHIP_ICON as i32, scale))).collect() }).collect()
 }
 
 fn show(st: &Shared, output: Option<String>) {
@@ -573,7 +600,7 @@ thread_local! {
 
 /// Sends switches to the compositor one at a time, in the order they were asked for. Picks
 /// faster than it answers keep only the last, which is where the user means to end up.
-fn send(job: impl FnOnce() + Send + 'static) {
+pub fn send(job: impl FnOnce() + Send + 'static) {
     NEXT.with(|n| *n.borrow_mut() = Some(Box::new(job)));
     if SENDING.with(|s| s.replace(true)) {
         return;
@@ -840,22 +867,9 @@ impl State {
         for (k, chip) in self.chips.iter().enumerate() {
             let (x, y, cw) = self.chip_rect(k);
             let key = Spot::Special(k);
-            let base = if chip.shown { 0.15 } else { 0.08 };
             feel::scaled(s, self.feel.scale(key, feel::PILL, now), x + cw / 2.0, y + CHIP_H / 2.0, || {
-                draw::fill(s, &draw::round(x, y, cw, CHIP_H, CHIP_H / 2.0), pal.ink_main.alpha(base + 0.06 * self.feel.glow(key, now)));
+                chip.draw(s, &self.paint, cfg, &pal, (x, y, cw), self.feel.glow(key, now));
             });
-            let ink = if chip.shown { pal.accent } else { pal.ink_main };
-            draw::icon(s, &self.paint, cfg, "stacks", 16.0, false, ink, x + 22.0, y + CHIP_H / 2.0);
-            let room = cw - 40.0 - chip.icons.len() as f64 * (CHIP_ICON + 4.0) - 12.0;
-            draw::text(s, &self.paint, cfg, &chip.name, 12.5, Face::Text(550), ink, x + 36.0, y + CHIP_H / 2.0, room.max(0.0), left);
-            for (j, (app_id, icon)) in chip.icons.iter().enumerate() {
-                let ix = x + cw - 12.0 - (chip.icons.len() - j) as f64 * (CHIP_ICON + 4.0) + 4.0;
-                let iy = y + (CHIP_H - CHIP_ICON) / 2.0;
-                match icon {
-                    Some(p) => draw::paintable(s, p, ix, iy, CHIP_ICON),
-                    None => draw::monogram(s, &self.paint, cfg, &crate::apps::pretty(app_id), ix, iy, CHIP_ICON, pal.raised, pal.ink_main),
-                }
-            }
         }
         s.pop();
         s.pop();

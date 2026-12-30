@@ -522,6 +522,10 @@ fn compositor_with(t: &toml::Table, motion: bool, reduced: bool) -> String {
     let enabled = !motion;
     let windows = text("window_anim", "popin");
     let spaces = text("workspace_anim", "vertical");
+    // Quickshell's motion is that of end-4's dotfiles; a speed is a time, so slower is more of it.
+    let quick = crate::prefs::text(t, "hypr_motion", "digit") == "quickshell";
+    let pace = match crate::prefs::text(t, "hypr_motion_speed", "normal").as_str() { "slow" => 1.6, "fast" => 0.6, _ => 1.0 };
+    let took = |v: f64| (v * pace * 100.0).round() / 100.0;
     if windows.is_some() || spaces.is_some() {
         out.push_str("hl.curve(\"md3_standard\", { type = \"bezier\", points = { { 0.2, 0 }, { 0, 1.0 } } })\n");
         out.push_str("hl.curve(\"md3_decel\", { type = \"bezier\", points = { { 0.05, 0.7 }, { 0.1, 1 } } })\n");
@@ -530,17 +534,29 @@ fn compositor_with(t: &toml::Table, motion: bool, reduced: bool) -> String {
     // "none" turns that one animation off and leaves the rest moving.
     if let Some(w) = windows {
         let on = enabled && w != "none";
-        let style = if w == "slide" { "slide" } else { "popin 85%" };
-        out.push_str(&format!("hl.animation({{ leaf = \"windowsIn\", enabled = {on}, speed = 3, bezier = \"md3_decel\", style = \"{style}\" }})\n"));
-        out.push_str(&format!("hl.animation({{ leaf = \"windowsOut\", enabled = {on}, speed = 3, bezier = \"md3_accel\", style = \"{style}\" }})\n"));
+        let (into, away, late, leave) = if quick { ("popin 80%", "popin 90%", 2.0, "md3_decel") } else { ("popin 85%", "popin 85%", 3.0, "md3_accel") };
+        let (into, away) = if w == "slide" { ("slide", "slide") } else { (into, away) };
+        out.push_str(&format!("hl.animation({{ leaf = \"windowsIn\", enabled = {on}, speed = {}, bezier = \"md3_decel\", style = \"{into}\" }})\n", took(3.0)));
+        out.push_str(&format!("hl.animation({{ leaf = \"windowsOut\", enabled = {on}, speed = {}, bezier = \"{leave}\", style = \"{away}\" }})\n", took(late)));
+        if quick {
+            out.push_str(&format!("hl.animation({{ leaf = \"windowsMove\", enabled = {enabled}, speed = {}, bezier = \"md3_decel\", style = \"slide\" }})\n", took(3.0)));
+            out.push_str(&format!("hl.animation({{ leaf = \"fadeIn\", enabled = {on}, speed = {}, bezier = \"md3_decel\" }})\n", took(3.0)));
+            out.push_str(&format!("hl.animation({{ leaf = \"fadeOut\", enabled = {on}, speed = {}, bezier = \"md3_decel\" }})\n", took(2.0)));
+        } else if pace != 1.0 {
+            out.push_str(&format!("hl.animation({{ leaf = \"windowsMove\", enabled = {enabled}, speed = {}, bezier = \"soft\" }})\n", took(3.0)));
+        }
     }
     if let Some(sp) = spaces {
         let on = enabled && sp != "none";
         let style = workspace_style(&sp);
-        out.push_str(&format!("hl.animation({{ leaf = \"workspaces\", enabled = {on}, speed = 3, bezier = \"md3_standard\", style = \"{style}\" }})\n"));
+        let (time, curve, into, away) = if quick { (7.0, "menu_decel", 2.8, 1.2) } else { (3.0, "md3_standard", 3.0, 2.0) };
+        if quick {
+            out.push_str("hl.curve(\"menu_decel\", { type = \"bezier\", points = { { 0.1, 1 }, { 0, 1 } } })\n");
+        }
+        out.push_str(&format!("hl.animation({{ leaf = \"workspaces\", enabled = {on}, speed = {}, bezier = \"{curve}\", style = \"{style}\" }})\n", took(time)));
         // The scratchpad drops in over the workspace, whichever way those slide.
-        out.push_str(&format!("hl.animation({{ leaf = \"specialWorkspaceIn\", enabled = {on}, speed = 3, bezier = \"md3_decel\", style = \"slidevert\" }})\n"));
-        out.push_str(&format!("hl.animation({{ leaf = \"specialWorkspaceOut\", enabled = {on}, speed = 2, bezier = \"md3_accel\", style = \"slidevert\" }})\n"));
+        out.push_str(&format!("hl.animation({{ leaf = \"specialWorkspaceIn\", enabled = {on}, speed = {}, bezier = \"md3_decel\", style = \"slidevert\" }})\n", took(into)));
+        out.push_str(&format!("hl.animation({{ leaf = \"specialWorkspaceOut\", enabled = {on}, speed = {}, bezier = \"md3_accel\", style = \"slidevert\" }})\n", took(away)));
     }
     if flag("gesture", true) == Some(true) {
         out.push_str("-- Three fingers sideways switch workspaces.\nhl.gesture({ fingers = 3, direction = \"horizontal\", action = \"workspace\" })\n");
@@ -711,6 +727,27 @@ mod tests {
         let out = compositor_with(&"hypr_window_anim = 'none'".parse().unwrap(), false, false);
         assert!(leaf(&out, "windowsIn").contains("enabled = false") && leaf(&out, "windowsOut").contains("enabled = false"));
         assert!(leaf(&out, "workspaces").contains("enabled = true"));
+    }
+
+    #[test]
+    fn quickshells_motion_and_the_speed_change_how_long_and_along_which_curve() {
+        let leaf = |t: &str, leaf: &str| compositor_with(&t.parse().unwrap(), false, false).lines().find(|l| l.contains(&format!("leaf = \"{leaf}\""))).map(str::to_string).unwrap_or_default();
+        let quick = "hypr_motion = 'quickshell'\nhypr_workspace_anim = 'horizontal_fade'";
+        assert!(leaf(quick, "workspaces").contains("speed = 7, bezier = \"menu_decel\", style = \"slidefade 20%\""), "the way they go stays as chosen");
+        assert!(leaf(quick, "windowsIn").contains("speed = 3, bezier = \"md3_decel\", style = \"popin 80%\""));
+        assert!(leaf(quick, "windowsOut").contains("speed = 2, bezier = \"md3_decel\", style = \"popin 90%\""));
+        assert!(leaf(quick, "specialWorkspaceIn").contains("speed = 2.8,") && leaf(quick, "specialWorkspaceOut").contains("speed = 1.2,"));
+        for (speed, time) in [("slow", "4.8"), ("normal", "3"), ("fast", "1.8"), ("odd", "3")] {
+            let t = format!("hypr_motion_speed = '{speed}'");
+            assert!(leaf(&t, "workspaces").contains(&format!("speed = {time}, bezier = \"md3_standard\"")), "{speed}");
+            assert!(leaf(&t, "windowsIn").contains(&format!("speed = {time},")));
+        }
+        assert_eq!(leaf("", "windowsMove"), "");
+        for speed in ["slow", "normal", "fast"] {
+            let t = format!("{quick}\nhypr_motion_speed = '{speed}'\ncompositor_motion = false").parse().unwrap();
+            let out = compositor_with(&t, false, false);
+            assert!(out.lines().filter(|l| l.starts_with("hl.animation(")).all(|l| l.contains("enabled = false")));
+        }
     }
 
     #[test]

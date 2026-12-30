@@ -46,7 +46,7 @@ impl Notch {
                     let v = v.borrow();
                     let now = App::now();
                     let morphing = !v.float.settled(now) || !v.widen.settled(now);
-                    v.dwell == generation && v.hovered && !v.open && !morphing && v.app.peek.borrow().is_none()
+                    v.dwell == generation && v.hovered && !v.open && !morphing && !v.over_pill(now) && v.app.peek.borrow().is_none()
                 };
                 if open {
                     Notch(v).set_open(true);
@@ -70,6 +70,22 @@ impl Notch {
         };
         if inside != was {
             self.hover(inside);
+        }
+        // The workspaces show under the pointer, and beside them the notch opens as ever.
+        let (held, dwells) = {
+            let mut v = self.0.borrow_mut();
+            let now = App::now();
+            let on = v.over_pill(now);
+            let held = v.on_pill != on;
+            v.on_pill = on;
+            if held { v.pill.hold(on, now); }
+            (held, held && !on && inside && !v.open && v.app.prefs.borrow().hover)
+        };
+        if held {
+            self.refresh();
+        }
+        if dwells {
+            self.dwell();
         }
         if let Some(pointer) = changed {
             canvas.set_cursor_from_name(pointer.then_some("pointer"));
@@ -360,8 +376,8 @@ impl Notch {
         over
     }
 
-    /// Down or right goes to the next workspace in use on this output, up or left to the previous
-    /// one; it stops at either end. Touchpads add up small deltas into one step.
+    /// Down or right goes to the next workspace in the pill, up or left to the previous one; it
+    /// stops at either end. Touchpads add up small deltas into one step.
     pub(super) fn scroll_spaces(&self, dy: f64) {
         let v = self.0.borrow();
         let travel = v.space_scroll.get() + dy;
@@ -377,11 +393,9 @@ impl Notch {
             .and_then(|(id, _)| list.iter().position(|s| s.id == id))
             .unwrap_or(active);
         let Some(to) = step_space(from, list.len(), travel) else { return };
-        let id = list[to].id;
-        v.space_aim.set(Some((id, now)));
-        glib::spawn_future_local(async move {
-            let _ = gtk::gio::spawn_blocking(move || crate::compositor::focus_space(id)).await;
-        });
+        let space = list[to].clone();
+        v.space_aim.set(Some((space.id, now)));
+        go_to(space);
     }
 
     pub(super) fn begin_drag(&self, x: f64, y: f64) -> bool {
@@ -490,6 +504,28 @@ impl Notch {
         };
         if outside {
             return;
+        }
+        // On a number: go there. On the one it's on already, the notch opens as from the clock.
+        let picked = {
+            let v = self.0.borrow();
+            let at = x - (CX - v.pill.width() / 2.0);
+            if !v.pill.showing() || !v.over_pill(App::now()) {
+                None
+            } else if v.pill.special_at(at) {
+                Some(Err(v.output.clone()))
+            } else {
+                v.pill.dot_at(at).and_then(|i| v.spaces().0.get(i).cloned()).filter(|s| !s.active).map(Ok)
+            }
+        };
+        match picked {
+            Some(Ok(space)) => return go_to(space),
+            Some(Err(output)) => {
+                glib::spawn_future_local(async move {
+                    let _ = gtk::gio::spawn_blocking(move || kit::wm::hide_special(&output)).await;
+                });
+                return;
+            }
+            None => {}
         }
         let (zone, tuner, tuning) = {
             let v = self.0.borrow();
