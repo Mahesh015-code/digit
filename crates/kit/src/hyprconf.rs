@@ -139,7 +139,7 @@ fn action(b: &Bind, across: bool) -> Option<String> {
             Win::Pin => "hl.dsp.window.pin()".into(),
             Win::Group => "hl.dsp.group.toggle()".into(),
             Win::Scratchpad => "hl.dsp.workspace.toggle_special(\"scratchpad\")".into(),
-            Win::ToScratchpad => "hl.dsp.window.move({ workspace = \"special:scratchpad\" })".into(),
+            Win::ToScratchpad => "hl.dsp.window.move({ workspace = \"special:scratchpad\", follow = false })".into(),
             // Unsupported actions stay out of Hyprland's file.
             Win::Snap(_) | Win::PresetWidth | Win::Overview | Win::Center => return None,
         },
@@ -464,7 +464,8 @@ fn compositor_with(t: &toml::Table, motion: bool, reduced: bool) -> String {
         };
         general.push(format!("col = {{ active_border = {}, inactive_border = {} }}", lua_str(&active), lua_str(&inactive)));
     }
-    let mut decoration = Vec::new();
+    // What's under the scratchpad.
+    let mut decoration = vec!["dim_special = 0.2".to_string()];
     // Reduced effects switch the compositor's shadows and blur off too.
     let flag = |key: &str, def: bool| if reduced && (key == "shadow" || key == "blur") { Some(false) } else { flag(key, def) };
     if let Some(on) = flag("shadow", true) {
@@ -487,7 +488,8 @@ fn compositor_with(t: &toml::Table, motion: bool, reduced: bool) -> String {
     let mut sections = vec![format!("    animations = {{ enabled = {} }},", !motion)];
     // Super and the wheel step through workspaces: one step per notch, no faster than niri allows
     // (its suggested wheel cooldown), instead of Hyprland's slower default of 300 ms.
-    sections.push("    binds = { scroll_event_delay = 150 },".to_string());
+    // Switching workspaces puts the scratchpad away.
+    sections.push("    binds = { scroll_event_delay = 150, hide_special_on_workspace_change = true },".to_string());
     // A full-screen app that asks for HDR or wide color switches the display only when the user
     // allowed it in Displays (which needs a display in 10-bit color). Hyprland's own default
     // switches an 8-bit display too, then warns that wide color is on without 10-bit.
@@ -514,6 +516,8 @@ fn compositor_with(t: &toml::Table, motion: bool, reduced: bool) -> String {
     if scanout == 2 {
         out.push_str(&format!("hl.window_rule({{ name = \"digit-games\", match = {{ class = {} }}, content = \"game\" }})\n", lua_str(GAMES)));
     }
+    // The scratchpad stands clear of the edges, for the workspace under it to be seen.
+    out.push_str(&format!("hl.workspace_rule({{ workspace = \"special:scratchpad\", gaps_out = {} }})\n", int(num("gaps_out", 8.0).unwrap_or(8.0).max(30.0))));
     // Motion: how windows open and close, and which way workspaces slide.
     let enabled = !motion;
     let windows = text("window_anim", "popin");
@@ -534,6 +538,9 @@ fn compositor_with(t: &toml::Table, motion: bool, reduced: bool) -> String {
         let on = enabled && sp != "none";
         let style = workspace_style(&sp);
         out.push_str(&format!("hl.animation({{ leaf = \"workspaces\", enabled = {on}, speed = 3, bezier = \"md3_standard\", style = \"{style}\" }})\n"));
+        // The scratchpad drops in over the workspace, whichever way those slide.
+        out.push_str(&format!("hl.animation({{ leaf = \"specialWorkspaceIn\", enabled = {on}, speed = 3, bezier = \"md3_decel\", style = \"slidevert\" }})\n"));
+        out.push_str(&format!("hl.animation({{ leaf = \"specialWorkspaceOut\", enabled = {on}, speed = 2, bezier = \"md3_accel\", style = \"slidevert\" }})\n"));
     }
     if flag("gesture", true) == Some(true) {
         out.push_str("-- Three fingers sideways switch workspaces.\nhl.gesture({ fingers = 3, direction = \"horizontal\", action = \"workspace\" })\n");
@@ -698,6 +705,7 @@ mod tests {
         }
         let out = compositor_with(&"hypr_workspace_anim = 'none'".parse().unwrap(), false, false);
         assert!(leaf(&out, "workspaces").contains("enabled = false"));
+        assert!(leaf(&out, "specialWorkspaceIn").contains("enabled = false") && leaf(&out, "specialWorkspaceOut").contains("enabled = false"));
         assert!(leaf(&out, "windowsIn").contains("enabled = true"));
         assert!(out.contains("animations = { enabled = true }"));
         let out = compositor_with(&"hypr_window_anim = 'none'".parse().unwrap(), false, false);
@@ -724,6 +732,17 @@ mod tests {
     }
 
     #[test]
+    fn the_scratchpad_stands_over_its_workspace_and_goes_with_it() {
+        let out = compositor_with(&toml::Table::new(), false, false);
+        assert!(out.contains("dim_special = 0.2") && out.contains("hide_special_on_workspace_change = true"));
+        assert!(out.contains("hl.workspace_rule({ workspace = \"special:scratchpad\", gaps_out = 30 })"));
+        // Never closer to the edges than other windows.
+        assert!(compositor_with(&"hypr_gaps_out = 44.0".parse().unwrap(), false, false).contains("\"special:scratchpad\", gaps_out = 44 }"));
+        let send = crate::keybinds::defaults().into_iter().find(|b| b.id == "to-scratchpad").unwrap();
+        assert!(action(&send, false).unwrap().contains("follow = false"));
+    }
+
+    #[test]
     fn tearing_stays_off_until_it_is_allowed() {
         assert!(compositor_with(&toml::Table::new(), false, false).contains("allow_tearing = false"));
         assert!(compositor_with(&"hypr_tearing = true".parse().unwrap(), false, false).contains("allow_tearing = true"));
@@ -737,7 +756,7 @@ mod tests {
                 let stored = toml::to_string(&t).unwrap();
                 let rendered = compositor_with(&t, crate::effects::effective(&t, "reduce_motion", false), false);
                 assert!(rendered.contains("animations = { enabled = false }"));
-                assert_eq!(rendered.lines().filter(|l| l.starts_with("hl.animation(")).count(), 3);
+                assert_eq!(rendered.lines().filter(|l| l.starts_with("hl.animation(")).count(), 5);
                 assert!(rendered.lines().filter(|l| l.starts_with("hl.animation(")).all(|l| l.contains("enabled = false")));
                 // The master follows the template defaults, including layers and fades.
                 let full = fill(DECORATIONS, &[("rounding", "20"), ("settings", &rendered)]);
@@ -924,7 +943,7 @@ mod tests {
         assert!(rendered.contains("bind(\"SUPER + UP\", focus_toward(\"up\", -1))"));
         assert!(rendered.contains("bind(\"SUPER + mouse_up\", step_workspace(-1))"));
         assert!(rendered.contains("bind(\"SUPER + mouse_down\", step_workspace(1))"));
-        assert!(compositor_with(&toml::Table::new(), false, false).contains("binds = { scroll_event_delay = 150 }"));
+        assert!(compositor_with(&toml::Table::new(), false, false).contains("binds = { scroll_event_delay = 150, "));
         // Full-screen HDR switching stays off until Displays turns it on.
         assert!(compositor_with(&toml::Table::new(), false, false).contains("render = { cm_auto_hdr = 0,"));
         let on: toml::Table = toml::from_str("hdr_fullscreen = true").unwrap();

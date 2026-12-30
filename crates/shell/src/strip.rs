@@ -14,6 +14,9 @@ const STEP: f64 = 16.0;
 const PILL: f64 = 17.0;
 const PILL_H: f64 = 8.0;
 const EDGE: f64 = 10.0;
+/// What the mark of an open special workspace adds to the row, and its glyph's size.
+const OVER: f64 = 20.0;
+const OVER_ICON: f64 = 16.0;
 /// How long the active pill takes to flow to its new workspace, and how long the row stays out.
 const MORPH: i64 = 520_000;
 const HOLD: i64 = 1_500_000;
@@ -70,13 +73,17 @@ pub struct Spaces {
     /// How many workspace slots the pill is sized for, eased: a workspace joining or leaving the
     /// row widens or narrows the pill smoothly instead of all at once.
     span: kit::motion::Tween,
+    /// A special workspace is open over the active one, and how far its mark is in. The row stays
+    /// out for as long.
+    covered: bool,
+    over: kit::motion::Tween,
     until: i64,
     ticking: bool,
 }
 
 impl Default for Spaces {
     fn default() -> Self {
-        Self { list: Vec::new(), active: 0, from: 0.0, moved: 0, always: false, shown: false, open: kit::motion::Tween::still(0.0), span: kit::motion::Tween::still(0.0), until: 0, ticking: false }
+        Self { list: Vec::new(), active: 0, from: 0.0, moved: 0, always: false, shown: false, open: kit::motion::Tween::still(0.0), span: kit::motion::Tween::still(0.0), covered: false, over: kit::motion::Tween::still(0.0), until: 0, ticking: false }
     }
 }
 
@@ -106,8 +113,9 @@ impl Spaces {
 
     /// Takes the workspaces on this output. When the active one moves the pill opens (unless it
     /// is always shown) and the active mark slides to its new place. False when nothing changed.
-    pub fn update(&mut self, list: Vec<bool>, active: usize, always: bool, now: i64) -> bool {
-        if self.list == list && self.active == active && self.always == always {
+    pub fn update(&mut self, list: Vec<bool>, active: usize, always: bool, covered: bool, now: i64) -> bool {
+        let covered = covered && !list.is_empty();
+        if self.list == list && self.active == active && self.always == always && self.covered == covered {
             return false;
         }
         let first = self.list.is_empty();
@@ -122,8 +130,14 @@ impl Spaces {
             self.from = active as f64;
             self.moved = now - MORPH;
         }
+        if covered != self.covered {
+            // Put away again, the row stays a moment for its mark to be seen leaving.
+            if !covered { self.until = self.until.max(now + HOLD / 2); }
+            self.over.go(f64::from(u8::from(covered)), now, 280, kit::motion::STANDARD);
+            self.covered = covered;
+        }
         self.always = always;
-        let want = always || (moved || self.shown) && now < self.until;
+        let want = always || covered || (moved || self.shown) && now < self.until;
         if want != self.shown {
             if want {
                 // An even curve: a sharp decelerating one does most of the change in the first frames.
@@ -147,11 +161,12 @@ impl Spaces {
     /// Advances to `now`: folds the pill once the switch has been on screen long enough. True
     /// while anything still moves.
     pub fn step(&mut self, now: i64) -> bool {
-        if self.shown && !self.always && now >= self.until {
+        let folds = !self.always && !self.covered;
+        if self.shown && folds && now >= self.until {
             self.open.go(0.0, now, 380, kit::motion::STANDARD);
             self.shown = false;
         }
-        (self.shown && !self.always) || !self.open.settled(now) || !self.span.settled(now) || now - self.moved < MORPH
+        (self.shown && folds) || !self.open.settled(now) || !self.span.settled(now) || !self.over.settled(now) || now - self.moved < MORPH
     }
 
     /// Whether the pill is shown or opening (not folding away).
@@ -166,18 +181,39 @@ impl Spaces {
 
     /// The pill's width when fully open, once any workspace joining or leaving has settled.
     pub fn width(&self) -> f64 {
-        if self.list.is_empty() { 0.0 } else { 2.0 * EDGE + (self.list.len() - 1) as f64 * STEP + PILL }
+        if self.list.is_empty() { 0.0 } else { 2.0 * EDGE + (self.list.len() - 1) as f64 * STEP + PILL + if self.covered { OVER } else { 0.0 } }
     }
 
     /// The pill's width when fully open, as drawn at `now`.
     pub fn width_at(&self, now: i64) -> f64 {
         let n = self.span.value(now).max(0.0);
-        if n < 0.001 { 0.0 } else { 2.0 * EDGE + (n - 1.0).max(0.0) * STEP + PILL }
+        if n < 0.001 { 0.0 } else { 2.0 * EDGE + (n - 1.0).max(0.0) * STEP + PILL + OVER * self.over.value(now) }
+    }
+
+    /// The workspace whose dot is `x` into the pill.
+    fn dot_at(&self, x: f64) -> Option<usize> {
+        let n = self.list.len();
+        if n == 0 || self.special_at(x) { return None; }
+        Some((((x - EDGE - PILL / 2.0) / STEP).round().max(0.0) as usize).min(n - 1))
+    }
+
+    /// Whether the open special workspace's mark is `x` into the pill.
+    fn special_at(&self, x: f64) -> bool {
+        self.covered && x >= self.width() - EDGE - OVER
     }
 
     /// Draws the workspace dots inside the pill that starts at `x0`, and the active mark: a bar of
     /// constant height that stretches toward the new workspace and settles there.
-    pub fn draw(&self, s: &gtk::Snapshot, x0: f64, mid: f64, now: i64, ink: kit::palette::Rgb, accent: kit::palette::Rgb) {
+    /// With a special workspace open the row steps back for its mark, after the last dot.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw(&self, s: &gtk::Snapshot, widget: &impl IsA<gtk::Widget>, cfg: &crate::config::Config, x0: f64, mid: f64, now: i64, ink: kit::palette::Rgb, accent: kit::palette::Rgb) {
+        let over = self.over.value(now).clamp(0.0, 1.0);
+        if over > 0.002 {
+            s.push_opacity(over);
+            draw::icon(s, widget, cfg, "layers", OVER_ICON * (0.7 + 0.3 * over), true, accent, x0 + self.width_at(now) - EDGE - OVER_ICON / 2.0, mid);
+            s.pop();
+            s.push_opacity(1.0 - 0.6 * over);
+        }
         let first = x0 + EDGE + PILL / 2.0;
         let at = |i: f64| first + i * STEP;
         let (head, tail) = self.at(now);
@@ -198,6 +234,7 @@ impl Spaces {
         }
         let (l, r) = (at(lo) - PILL / 2.0, at(hi) + PILL / 2.0);
         draw::fill(s, &draw::round(l, mid - PILL_H / 2.0, r - l, PILL_H, PILL_H / 2.0), accent);
+        if over > 0.002 { s.pop(); }
     }
 }
 
@@ -433,11 +470,11 @@ impl Strip {
     /// The workspaces on this output changed. When the active one moves, the workspace pill opens
     /// beside the logo (unless it is always shown) and the active mark slides to its new place;
     /// the pill folds away again a moment later.
-    pub fn set_spaces(&self, list: Vec<bool>, active: usize, always: bool) {
+    pub fn set_spaces(&self, list: Vec<bool>, active: usize, always: bool, covered: bool) {
         let imp = self.imp();
         {
             let mut sp = imp.spaces.borrow_mut();
-            if !sp.update(list, active, always, App::now()) {
+            if !sp.update(list, active, always, covered, App::now()) {
                 return;
             }
             if std::mem::replace(&mut sp.ticking, true) {
@@ -468,12 +505,13 @@ impl Strip {
     /// Which workspace dot of the pill is under `x`, if any.
     pub fn space_at(&self, x: f64) -> Option<usize> {
         let (x0, _, w, _) = self.imp().zones.borrow().iter().find(|(z, _)| *z == Zone::Spaces).map(|(_, r)| *r)?;
-        let n = self.imp().spaces.borrow().list.len();
-        if n == 0 || x < x0 || x > x0 + w {
-            return None;
-        }
-        let first = x0 + EDGE + PILL / 2.0;
-        Some((((x - first) / STEP).round().max(0.0) as usize).min(n - 1))
+        if x < x0 || x > x0 + w { None } else { self.imp().spaces.borrow().dot_at(x - x0) }
+    }
+
+    /// Whether the pointer is on the mark of an open special workspace, as last seen by `zone_at`.
+    pub fn hovered_special(&self) -> bool {
+        let x = self.imp().pointer.get();
+        self.imp().zones.borrow().iter().any(|(z, (x0, _, w, _))| *z == Zone::Spaces && x >= *x0 && x <= x0 + w && self.imp().spaces.borrow().special_at(x - x0))
     }
 
     fn draw(&self, s: &gtk::Snapshot) {
@@ -624,7 +662,7 @@ impl Strip {
             pill(s, Zone::Spaces, x, pw, &|| {});
             s.push_rounded_clip(&shape);
             s.push_opacity(open);
-            imp.spaces.borrow().draw(s, x, mid, now, ink_main, pal.accent);
+            imp.spaces.borrow().draw(s, self, cfg, x, mid, now, ink_main, pal.accent);
             s.pop();
             s.pop();
             if open > 0.5 {
@@ -852,4 +890,32 @@ glib::wrapper! {
     pub struct Strip(ObjectSubclass<imp::Strip>)
         @extends gtk::Widget,
         @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_open_special_workspace_keeps_the_row_out_and_marks_its_end() {
+        let mut sp = Spaces::default();
+        sp.update(vec![true, false, true], 1, false, false, 0);
+        let (plain, dots) = (sp.width(), [EDGE + 2.0, EDGE + PILL / 2.0 + STEP, EDGE + PILL / 2.0 + 2.0 * STEP]);
+        assert!(!sp.showing());
+        assert!(sp.update(vec![true, false, true], 1, false, true, 1_000_000));
+        // Out for as long as it's open, without drawing a frame after another for it.
+        assert!(sp.showing() && !sp.step(60_000_000) && sp.showing());
+        assert_eq!((sp.width(), sp.width_at(60_000_000)), (plain + OVER, plain + OVER));
+        for (i, x) in dots.into_iter().enumerate() {
+            assert_eq!((sp.dot_at(x), sp.special_at(x)), (Some(i), false));
+        }
+        assert!(sp.special_at(sp.width() - EDGE - OVER_ICON / 2.0) && sp.dot_at(sp.width() - EDGE - OVER_ICON / 2.0).is_none());
+        // Put away, it folds on its own a moment later.
+        assert!(sp.update(vec![true, false, true], 1, false, false, 61_000_000));
+        assert!(sp.showing() && sp.step(61_100_000));
+        sp.step(61_000_000 + HOLD);
+        assert!(!sp.showing());
+        assert_eq!((sp.width(), sp.width_at(65_000_000)), (plain, plain));
+        assert!(!sp.special_at(plain - EDGE));
+    }
 }
