@@ -238,7 +238,7 @@ fn control(icon: &str, kind: &str) -> gtk::Button {
     b
 }
 
-fn header(window: &gtk::ApplicationWindow) -> gtk::Widget {
+fn header(window: &gtk::ApplicationWindow, layer: &gtk::Overlay) -> gtk::Widget {
     let bar = gtk::Box::new(gtk::Orientation::Horizontal, 4);
     bar.add_css_class("controls");
     bar.set_halign(gtk::Align::End);
@@ -277,8 +277,25 @@ fn header(window: &gtk::ApplicationWindow) -> gtk::Widget {
         warning.set_valign(gtk::Align::Center);
         warning.set_margin_end(6);
         let session = kit::setup::kind().map_or("a Digit session".to_string(), |kind| format!("“{} with Digit”", kind.name()));
-        let message = format!("Shell changes apply now.\nCompositor settings are saved for your next login to {session}.");
-        warning.set_tooltip_text(Some(&message));
+        let message = format!("You’re not in a Digit session.\nShell changes apply immediately. To use your saved shortcuts, window rules and display settings, choose {session} at login.");
+        // Keep the hint inside Settings, including on layer-shell surfaces.
+        warning.set_can_target(true);
+        let hint = gtk::Label::new(Some(&message));
+        hint.add_css_class("session-hint");
+        hint.set_halign(gtk::Align::End);
+        hint.set_valign(gtk::Align::Start);
+        hint.set_margin_top(56);
+        hint.set_margin_end(16);
+        hint.set_wrap(true);
+        hint.set_max_width_chars(42);
+        hint.set_can_target(false);
+        hint.set_visible(false);
+        layer.add_overlay(&hint);
+        let hover = gtk::EventControllerMotion::new();
+        let show = hint.clone();
+        hover.connect_enter(move |_, _, _| show.set_visible(true));
+        hover.connect_leave(move |_| hint.set_visible(false));
+        warning.add_controller(hover);
         warning.update_property(&[gtk::accessible::Property::Label(&message)]);
         bar.append(&warning);
     }
@@ -533,7 +550,8 @@ fn window(app: &gtk::Application) -> gtk::ApplicationWindow {
     let head = gtk::Box::new(gtk::Orientation::Horizontal, 12);
     head.add_css_class("page-bar");
     head.append(&title);
-    head.append(&header(&window));
+    let layer = gtk::Overlay::new();
+    head.append(&header(&window, &layer));
     let strip = gtk::WindowHandle::new();
     strip.set_child(Some(&head));
     stack.connect_visible_child_notify(move |s| {
@@ -547,7 +565,6 @@ fn window(app: &gtk::Application) -> gtk::ApplicationWindow {
     let main = gtk::Box::new(gtk::Orientation::Vertical, 0);
     main.append(&strip);
     main.append(&stack);
-    let layer = gtk::Overlay::new();
     layer.set_child(Some(&main));
     LAYER.with(|l| *l.borrow_mut() = Some(layer.clone()));
     content.append(&layer);

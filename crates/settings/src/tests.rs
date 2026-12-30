@@ -58,7 +58,10 @@ fn settings_controls_and_dialogs() {
     }
     // A foreign session gets one hover warning, never a page that blocks edits.
     let window = gtk::ApplicationWindow::default();
-    let controls = crate::header(&window);
+    let header_layer = gtk::Overlay::new();
+    let controls = crate::header(&window, &header_layer);
+    header_layer.set_child(Some(&controls));
+    window.set_child(Some(&header_layer));
     let warning = controls.first_child().unwrap();
     if std::env::var_os("DIGIT_SESSION").is_some() {
         assert!(warning.has_css_class("ctl"));
@@ -67,7 +70,16 @@ fn settings_controls_and_dialogs() {
         return;
     }
     assert!(warning.has_css_class("session-warning"));
-    assert!(warning.tooltip_text().unwrap().contains("next login to “niri with Digit”"));
+    let hint = header_layer.last_child().unwrap().downcast::<gtk::Label>().unwrap();
+    assert!(hint.text().contains("choose “niri with Digit” at login"));
+    assert!(warning.can_target() && !hint.can_target());
+    let motion = warning.observe_controllers().iter::<glib::Object>()
+        .find_map(|c| c.ok()?.downcast::<gtk::EventControllerMotion>().ok()).unwrap();
+    assert!(!hint.get_visible());
+    motion.emit_by_name::<()>("enter", &[&5.0_f64, &5.0_f64]);
+    assert!(hint.get_visible());
+    motion.emit_by_name::<()>("leave", &[]);
+    assert!(!hint.get_visible());
     assert!(warning.next_sibling().unwrap().has_css_class("ctl"));
     window.destroy();
     for (page, control) in [(crate::compositor::build(), "Border width"), (crate::keyboard::build(), "Typing"), (crate::rules::build(), "New rule")] {

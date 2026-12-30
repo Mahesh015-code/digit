@@ -22,6 +22,7 @@ entry.side-search {{ border-radius: var(--r-ctl); background: @d_card; padding: 
 .heading.inset {{ margin: 12px 16px 2px 16px; }}
 .controls {{ margin: 16px 16px 0 0; }}
 .controls .session-warning {{ background: {yellow}; color: #211b06; min-width: 20px; min-height: 20px; border-radius: 999px; font-size: 14px; font-weight: 800; }}
+.session-hint {{ background: @d_pop; color: {main}; border-radius: var(--r-ctl); padding: 8px 12px; font-size: 12px; box-shadow: 0 2px 8px alpha(black, 0.2), 0 0 0 1px alpha({main}, 0.08); }}
 .controls button.ctl {{ background: {orb}; color: {main}; min-width: 34px; min-height: 34px; }}
 .controls button.ctl:hover {{ background: mix(@d_base, {main}, 0.17); }}
 .controls button.ctl.close:hover {{ background: mix(@d_base, {risk}, 0.30); color: {risk}; }}
