@@ -1400,10 +1400,17 @@ fn wants(s: &State) -> bool {
     if s.reveal || s.menu || s.drag.is_some() || s.lifted.is_some() {
         return true;
     }
-    match s.mode {
+    rests(s.mode, &s.app.spaces.borrow(), &s.output)
+}
+
+/// Whether the dock stays out on `output` by itself: never while a special workspace shows there.
+fn rests(mode: Mode, spaces: &[crate::compositor::Space], output: &str) -> bool {
+    let shows = |is: fn(&crate::compositor::Space) -> bool| crate::compositor::shows(spaces, output, is);
+    match mode {
+        _ if shows(|s| s.covered) => false,
         Mode::On => true,
         Mode::Autohide => false,
-        Mode::Smart => !s.app.spaces.borrow().iter().any(|sp| sp.output == s.output && sp.active && sp.filled),
+        Mode::Smart => !shows(|s| s.filled),
     }
 }
 
@@ -2704,6 +2711,19 @@ mod shortcut_tests {
         assert_eq!(shown_mode("off".into(), true), "off");
         assert!(wanted("toggle", false) && !wanted("toggle", true));
         assert!(wanted("show", true) && !wanted("hide", true));
+    }
+
+    #[test]
+    fn the_dock_hides_while_a_special_workspace_shows_on_its_screen() {
+        let space = |output: &str, active, filled, covered| crate::compositor::Space { id: 1, idx: 1, output: output.into(), active, focused: active, filled, covered, tiled: false, full: false };
+        let empty = [space("A", true, false, false), space("B", true, false, true)];
+        assert!(rests(Mode::On, &empty, "A") && rests(Mode::Smart, &empty, "A"), "it shows on another screen");
+        assert!(!rests(Mode::Autohide, &empty, "A"));
+        for mode in [Mode::On, Mode::Smart, Mode::Autohide] {
+            assert!(!rests(mode, &empty, "B"), "{mode:?}");
+        }
+        let filled = [space("A", true, true, false)];
+        assert!(rests(Mode::On, &filled, "A") && !rests(Mode::Smart, &filled, "A"));
     }
 
     #[test]
