@@ -1,4 +1,5 @@
 pub mod app_themes;
+pub mod barhide;
 pub mod hidden;
 pub mod players;
 pub mod qt_colors;

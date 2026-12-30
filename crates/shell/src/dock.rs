@@ -1573,7 +1573,7 @@ fn aimed_at_dock(s: &State, drag: &Drag) -> bool {
 /// The part of the dock's screen that windows get, beside the notch and the dock.
 fn work_area(s: &State) -> [f64; 4] {
     let (w, h) = kit::screens::by_name(&s.output).map_or((0.0, 0.0), |m| (f64::from(m.geometry().width()), f64::from(m.geometry().height())));
-    let top = if s.app.notches.borrow().iter().any(|n| n.output() == s.output) { f64::from(s.app.reserve().max(0)) } else { 0.0 };
+    let top = if s.app.notches.borrow().iter().any(|n| n.output() == s.output) { f64::from(s.app.zone().max(0)) } else { 0.0 };
     let dock = f64::from(s.reserved);
     match s.geo.side {
         Side::Bottom => [0.0, top, w, h - top - dock],

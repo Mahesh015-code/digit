@@ -65,7 +65,7 @@ fn reserved(app: &App) -> serde_json::Map<String, serde_json::Value> {
     let notches = app.notches.borrow();
     kit::screens::all().iter().map(|m| {
         let name = kit::screens::name(m);
-        let top = if notches.iter().any(|n| n.output() == name) { app.reserve().max(0) } else { 0 };
+        let top = if notches.iter().any(|n| n.output() == name) { app.zone().max(0) } else { 0 };
         let bottom = crate::dock::room(&name)[2];
         (name, serde_json::json!([top, bottom]))
     }).collect()

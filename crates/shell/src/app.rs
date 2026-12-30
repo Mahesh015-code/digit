@@ -595,15 +595,22 @@ impl App {
     }
 
     pub fn reserve(&self) -> i32 {
-        if self.wide() {
+        if self.dock() != Dock::Screen {
+            -1
+        } else if self.wide() {
             self.header() as i32
-        } else if self.floating() {
-            // The island, plus whatever keeps windows at least the Tight gap below it; the
-            // compositor's own gap does the rest.
-            (self.header() + self.lift() + self.prefs.borrow().under) as i32
         } else {
-            self.cfg.reserve()
+            // The notch or island, plus whatever keeps windows at least the Tight gap below it;
+            // the compositor's own gap does the rest, as at the screen's other edges.
+            let lift = if self.floating() { self.lift() } else { 0.0 };
+            (self.header() + lift + self.prefs.borrow().under) as i32
         }
+    }
+
+    /// The room windows leave at the top: none where the bar and the notch hide from them. What
+    /// lies on the desktop keeps clear of `reserve` all the same.
+    pub fn zone(&self) -> i32 {
+        if self.dock() == Dock::Screen && self.prefs.borrow().bar_hide.frees(self.wide()) { 0 } else { self.reserve() }
     }
 
     fn spot_call(self: &Rc<Self>) {
@@ -715,7 +722,7 @@ impl App {
                 launcher.refresh_caret();
             }
         }
-        let restyle = before.style != next.style || before.under != next.under || before.menubar != next.menubar || before.menubar_hide != next.menubar_hide || before.bar_spaces != next.bar_spaces || before.notch_spaces != next.notch_spaces;
+        let restyle = before.style != next.style || before.under != next.under || before.menubar != next.menubar || before.bar_hide != next.bar_hide || before.bar_solid != next.bar_solid || before.bar_spaces != next.bar_spaces || before.notch_spaces != next.notch_spaces;
         if before.surface != next.surface || before.ui_accent != next.ui_accent || restyle || effects_changed {
             self.set_roles(self.roles.get());
         }

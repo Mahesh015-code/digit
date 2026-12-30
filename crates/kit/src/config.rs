@@ -85,9 +85,11 @@ pub struct Config {
     pub menubar_app_icon: bool,
     /// What the menu bar lies on: a soft "shadow", "glass", or nothing ("clear").
     pub menubar_look: String,
-    /// What hides while the screen shows no window: "off", the menu "bar", or "all" of it with
-    /// the notch.
+    /// When the menu bar hides, and what of it (see `barhide`).
+    pub menubar_mode: String,
     pub menubar_hide: String,
+    /// The bar's left and right on a solid piece like the notch, instead of a backdrop.
+    pub menubar_solid: bool,
     /// Where the workspace pill shows: "notch" (in the notch, in place of the clock), or beside the
     /// logo "switch" (while switching) or "always".
     pub menubar_spaces: String,
@@ -256,7 +258,9 @@ impl Default for Config {
             menubar: true,
             menubar_app_icon: true,
             menubar_look: "shadow".into(),
+            menubar_mode: String::new(),
             menubar_hide: "off".into(),
+            menubar_solid: false,
             menubar_spaces: "notch".into(),
             notch_call: "voice".into(),
             call_apps: Vec::new(),
@@ -333,13 +337,6 @@ impl Config {
         match self.dock {
             Dock::Bar => self.bar_height as f64,
             Dock::Screen => 34.0,
-        }
-    }
-
-    pub fn reserve(&self) -> i32 {
-        match self.dock {
-            Dock::Bar => -1,
-            Dock::Screen => 38,
         }
     }
 }

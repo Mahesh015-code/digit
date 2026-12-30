@@ -93,7 +93,7 @@ pub fn opened(app: &Rc<App>, w: Value) {
     }
     let Some(id) = w.get("id").and_then(Value::as_u64) else { return };
     let (sw, sh) = screen();
-    let top = app.reserve().max(0) as f64;
+    let top = app.zone().max(0) as f64;
     glib::spawn_future_local(async move {
         let _ = gio::spawn_blocking(move || {
             std::thread::sleep(Duration::from_millis(140));
@@ -203,7 +203,7 @@ pub fn snap(app: &Rc<App>, which: &str) {
     let (aw, ah) = crate::layouts::working_area(app);
     let (sw, sh) = screen();
     let (ox, oy) = (sw - aw, sh - ah);
-    let top = app.reserve().max(0) as f64;
+    let top = app.zone().max(0) as f64;
     let dock_left = {
         let d = app.prefs.borrow().dock.clone();
         d.mode == "on" && d.side == "left"

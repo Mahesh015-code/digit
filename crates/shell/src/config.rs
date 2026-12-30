@@ -49,7 +49,9 @@ pub struct Prefs {
     pub menubar: bool,
     pub menubar_app_icon: bool,
     pub menubar_look: String,
-    pub menubar_hide: String,
+    pub bar_hide: kit::barhide::Hide,
+    /// The bar's left and right lie on a piece like the notch's own.
+    pub bar_solid: bool,
     pub bar_spaces: bool,
     /// The workspace pill shows in the notch, in place of the clock, while switching.
     pub notch_spaces: bool,
@@ -194,7 +196,8 @@ impl From<&Config> for Prefs {
             menubar: c.menubar,
             menubar_app_icon: c.menubar_app_icon,
             menubar_look: c.menubar_look.clone(),
-            menubar_hide: c.menubar_hide.clone(),
+            bar_hide: kit::barhide::Hide::new(&c.menubar_mode, &c.menubar_hide),
+            bar_solid: c.menubar_solid,
             bar_spaces: c.menubar_spaces == "always",
             notch_spaces: c.menubar_spaces == "notch",
             call: c.notch_call.clone(),

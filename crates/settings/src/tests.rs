@@ -549,6 +549,23 @@ fn settings_controls_and_dialogs() {
     assert!(!icon.is_active());
     assert!(logo_row.is_sensitive());
 
+    // Solid sides takes the backdrop's place, and the full-width bar has no sides to be solid.
+    let row_of = |title: &str| widgets(&notch_page).into_iter().filter_map(|w| w.downcast::<gtk::Label>().ok()).find(|l| l.text() == title && l.has_css_class("name")).unwrap().parent().unwrap().parent().unwrap();
+    let style = |name: &str| widgets(&notch_page).into_iter().filter_map(|w| w.downcast::<gtk::Label>().ok()).filter(|l| l.text() == name).find_map(|l| l.ancestor(gtk::ToggleButton::static_type()).and_downcast::<gtk::ToggleButton>()).unwrap();
+    let (solid_row, backdrop) = (row_of("Solid sides"), row_of("Menu bar backdrop"));
+    let solid = widgets(&solid_row).into_iter().find_map(|w| w.downcast::<ui::Switch>().ok()).unwrap();
+    assert!(!solid.is_active() && solid_row.is_sensitive() && backdrop.is_sensitive());
+    solid.set_active(true);
+    assert!(prefs::get_bool(&prefs::read(), "menubar_solid", false));
+    assert!(!backdrop.is_sensitive());
+    style("Bar").set_active(true);
+    assert_eq!(prefs::get_str(&prefs::read(), "notch_style", ""), "bar");
+    assert!(!solid_row.is_sensitive() && solid.is_active(), "it keeps its choice for when it matters again");
+    style("Notch").set_active(true);
+    assert!(solid_row.is_sensitive() && !backdrop.is_sensitive());
+    solid.set_active(false);
+    assert!(backdrop.is_sensitive());
+
     // The hot corners are four buttons on a picture of a screen, top left first; each opens a menu.
     let desktop_page = desktop::build("desktop", "Desktop", "");
     let corners: Vec<gtk::Label> = widgets(&desktop_page).into_iter().filter_map(|w| w.downcast::<gtk::MenuButton>().ok()).filter_map(|b| b.child()?.downcast::<gtk::Label>().ok()).filter(|l| ["Nothing", "Workspaces", "Control Center"].contains(&l.text().as_str())).collect();

@@ -313,11 +313,17 @@ struct View {
     /// How far the notice surface has come in: the notch slides down from the edge and back up,
     /// the Dynamic Island (or reduced motion) fades in and out.
     over_in: Tween,
-    /// How far the menu bar and the notch are out of sight over an empty desktop (see `hide`).
-    bar_away: Tween,
+    /// How far the left and right of the menu bar, and the notch, are out of sight (see `hide`).
+    bar_away: [Tween; 2],
     notch_away: Tween,
-    /// The pointer is on them, which keeps them there.
-    near: bool,
+    /// How much the left and right of the bar lie on a piece of their own, over windows.
+    card: [Tween; 2],
+    /// The part the pointer is on, which keeps it there.
+    near: Option<hide::Part>,
+    /// The hidden part the pointer rests at, and until it comes back.
+    aim: Option<(hide::Part, glib::SourceId)>,
+    /// How far the bar's sides reach into the screen, as last given to the input region.
+    ends: [i32; 2],
     /// Until they hide.
     calm: Option<glib::SourceId>,
 }
@@ -335,7 +341,7 @@ impl Notch {
         window.set_layer(Layer::Top);
         window.set_namespace(Some("digit"));
         window.set_anchor(Edge::Top, true);
-        window.set_exclusive_zone(app.reserve());
+        window.set_exclusive_zone(app.zone());
         window.set_keyboard_mode(KeyboardMode::None);
         window.set_monitor(Some(monitor));
         window.add_css_class("digit");
@@ -443,15 +449,18 @@ impl Notch {
             monitor: monitor.clone(),
             menu: Tween::still(if app.menubar() { 1.0 } else { 0.0 }),
             glass: Tween::still(0.0),
-            shadow: Tween::still(if shadowed(&app.prefs.borrow().menubar_look) { 1.0 } else { 0.0 }),
+            shadow: Tween::still(if shadowed(&app.prefs.borrow()) { 1.0 } else { 0.0 }),
             opener: None,
             above: false,
             over: None,
             tick_over: false,
             over_in: Tween::still(0.0),
-            bar_away: Tween::still(0.0),
+            bar_away: [Tween::still(0.0); 2],
             notch_away: Tween::still(0.0),
-            near: false,
+            card: [Tween::still(if app.prefs.borrow().bar_solid { 1.0 } else { 0.0 }); 2],
+            near: None,
+            aim: None,
+            ends: [-1; 2],
             calm: None,
         }));
         *canvas.imp().view.borrow_mut() = Rc::downgrade(&view);
@@ -977,7 +986,7 @@ impl Notch {
 
     pub fn restyle(&self) {
         let app = self.0.borrow().app.clone();
-        let (wide, floating, reserve, header) = (app.wide(), app.floating(), app.reserve(), app.header());
+        let (wide, floating, reserve, header) = (app.wide(), app.floating(), app.zone(), app.header());
         {
             let mut v = self.0.borrow_mut();
             let now = App::now();
@@ -1019,7 +1028,7 @@ impl Notch {
         let opener = self.0.borrow().opener.clone();
         match opener {
             Some(f) => {
-                self.with_bar(move || f(zone, button));
+                self.with_bar(zone, move || f(zone, button));
                 true
             }
             None => false,
@@ -1151,8 +1160,9 @@ const REST: Face = Face::Text(450);
 
 /// Whether the menu bar with the backdrop `look` lies on a shade: "clear" has none, and "glass"
 /// only where Reduce effects leaves it out.
-fn shadowed(look: &str) -> bool {
-    match look {
+fn shadowed(prefs: &crate::config::Prefs) -> bool {
+    match prefs.menubar_look.as_str() {
+        _ if prefs.bar_solid => false,
         "clear" => false,
         "glass" => kit::effects::reduced(),
         _ => true,
@@ -1602,12 +1612,12 @@ impl View {
             self.grow(false);
         }
         let wide = self.widen.value(now).max(self.menu.value(now));
-        if !self.bar_away.settled(now) || !self.widen.settled(now) || !self.menu.settled(now) || !self.glass.settled(now) || !self.shadow.settled(now) || !self.float.settled(now) || wide > 0.0 && (!self.w.settled(now) || !self.r.settled(now)) {
+        if self.bar_away.iter().chain(&self.card).any(|t| !t.settled(now)) || !self.widen.settled(now) || !self.menu.settled(now) || !self.glass.settled(now) || !self.shadow.settled(now) || !self.float.settled(now) || wide > 0.0 && (!self.w.settled(now) || !self.r.settled(now)) {
             if let Some(st) = &self.strip {
                 st.queue_draw();
             }
             crate::shade::changed();
-        } else if self.bar_hidden() && let Some(st) = self.strip.as_ref().filter(|s| s.drawn()) {
+        } else if self.bar_hidden(0) && self.bar_hidden(1) && let Some(st) = self.strip.as_ref().filter(|s| s.drawn()) {
             // Once more, for nothing of it to stay.
             st.queue_draw();
         }
@@ -1615,12 +1625,12 @@ impl View {
         if self.glass.target() != glass {
             self.glass.go(glass, now, 360, motion::STANDARD);
         }
-        let shadow = if shadowed(&self.app.prefs.borrow().menubar_look) { 1.0 } else { 0.0 };
+        let shadow = if shadowed(&self.app.prefs.borrow()) { 1.0 } else { 0.0 };
         if self.shadow.target() != shadow {
             self.shadow.go(shadow, now, 360, motion::STANDARD);
         }
-        let tweens = [&self.w, &self.depth, &self.r, &self.fade, &self.sheet, &self.back, &self.meter, &self.art_scale, &self.fill, &self.tune, &self.hush, &self.page, &self.flip, &self.float, &self.widen, &self.menu, &self.glass, &self.shadow, &self.over_in, &self.bar_away, &self.notch_away];
-        let moving = self.feel.busy(now) || self.land.busy(now) || self.tiles.step(now) || tweens.into_iter().chain(self.glow.iter()).chain(self.lights.iter()).any(|t| !t.settled(now));
+        let tweens = [&self.w, &self.depth, &self.r, &self.fade, &self.sheet, &self.back, &self.meter, &self.art_scale, &self.fill, &self.tune, &self.hush, &self.page, &self.flip, &self.float, &self.widen, &self.menu, &self.glass, &self.shadow, &self.over_in, &self.notch_away];
+        let moving = self.feel.busy(now) || self.land.busy(now) || self.tiles.step(now) || tweens.into_iter().chain(&self.bar_away).chain(&self.card).chain(self.glow.iter()).chain(self.lights.iter()).any(|t| !t.settled(now));
         let rolling = !motion::reduced() && self.roll.iter().flatten().any(|t| now < t + ROLL);
         let showing = self.pill.showing();
         let pill = self.pill.step(now);
@@ -1701,7 +1711,7 @@ impl View {
     }
 
     /// How far up the notch is drawn on `canvas`: off the top edge while the notice surface
-    /// slides in or out, and on the notch's own surface over an empty desktop.
+    /// slides in or out, and on the notch's own surface while it hides.
     fn over_shift(&self, canvas: &Canvas, now: i64) -> f64 {
         if canvas == &self.canvas {
             return self.notch_shift(now);
@@ -1802,23 +1812,31 @@ impl View {
         let body = lift;
         let h = self.header() + lift.max(body) + self.depth.value(now).max(self.depth.target());
         let rect = ((CX - w / 2.0).floor() as i32 + self.off(), 0, w.ceil() as i32, h.ceil() as i32);
-        if rect == self.region {
+        let ends = self.bar_ends();
+        if rect == self.region && ends == self.ends {
             return;
         }
         if let Some(surface) = self.window.surface() {
             let region = cairo::Region::create();
-            // Hidden, the top edge of the screen is left to bring them back.
-            if self.bar_hidden() || self.notch_hidden() {
-                let _ = region.union_rectangle(&cairo::RectangleInt::new(0, 0, self.span.max(WIDTH as i32), hide::EDGE_PX));
+            let span = self.span.max(WIDTH as i32);
+            let whole = ends == [-1; 2];
+            // Where they hide, the top edge of the screen is left to bring them back, and what
+            // shows takes no more clicks from the windows under it than it has to.
+            if !whole || self.notch_hidden() {
+                let _ = region.union_rectangle(&cairo::RectangleInt::new(0, 0, span, hide::EDGE_PX));
+                if !whole {
+                    let _ = region.union_rectangle(&cairo::RectangleInt::new(0, 0, ends[0], band));
+                    let _ = region.union_rectangle(&cairo::RectangleInt::new(span - ends[1], 0, ends[1], band));
+                }
             }
             if !self.notch_hidden() {
                 let _ = region.union_rectangle(&cairo::RectangleInt::new(rect.0, rect.1, rect.2, rect.3));
             }
-            if self.app.dock() == Dock::Screen && !self.bar_hidden() {
+            if self.app.dock() == Dock::Screen && whole {
                 let _ = region.union_rectangle(&cairo::RectangleInt::new(self.off(), 0, WIDTH as i32, (self.header() + lift) as i32));
             }
-            if (self.app.wide() || self.app.menubar()) && self.span > WIDTH as i32 && !self.bar_hidden() {
-                let _ = region.union_rectangle(&cairo::RectangleInt::new(0, 0, self.span.max(WIDTH as i32), band));
+            if (self.app.wide() || self.app.menubar()) && self.span > WIDTH as i32 && whole {
+                let _ = region.union_rectangle(&cairo::RectangleInt::new(0, 0, span, band));
             }
             surface.set_input_region(Some(&region));
             if let Some((window, scrim)) = self.scrim.as_ref().and_then(|w| Some((w, w.surface()?))) {
@@ -1834,6 +1852,7 @@ impl View {
                 }
             }
             self.region = rect;
+            self.ends = ends;
         }
     }
 
@@ -1842,7 +1861,7 @@ impl View {
     }
 
     fn glassy(&self) -> bool {
-        !kit::effects::reduced() && self.app.menubar() && !self.app.wide() && self.app.prefs.borrow().menubar_look == "glass"
+        !kit::effects::reduced() && self.app.menubar() && !self.app.wide() && !self.app.prefs.borrow().bar_solid && self.app.prefs.borrow().menubar_look == "glass"
     }
 
     fn update_frost(&mut self, now: i64) {
@@ -1859,7 +1878,8 @@ impl View {
         let Some(blur) = self.app.blur.as_ref() else {
             // GTK owns the blur: lay the pane under the band.
             let bounds = (self.window.width() as f64, self.window.height() as f64);
-            let bar = (self.app.dock() == Dock::Screen && band && self.span > WIDTH as i32).then_some((0.0, 0.0, self.span as f64, self.band(now) - self.bar_shift(now))).filter(|r| r.3 > 0.0);
+            let bar = if self.app.dock() == Dock::Screen && band && self.span > WIDTH as i32 { self.glass_panes(now) } else { Vec::new() };
+            let bar = bar.first().map(|r| (r.0 as f64, r.1 as f64, r.2 as f64, r.3 as f64));
             self.panes.place(bar, bounds);
             return;
         };
@@ -1887,10 +1907,10 @@ impl View {
             Vec::new()
         };
         if band && self.span > WIDTH as i32 {
-            let h = (self.band(now) - self.bar_shift(now)).round() as i32;
-            if h > 0 {
-                rects.push((0, 0, self.span, h));
-            }
+            rects.extend(self.glass_panes(now));
+        }
+        if self.frosted() {
+            rects.extend(self.card_panes(now));
         }
         if rects != self.frost {
             blur.set(effect, &rects);
