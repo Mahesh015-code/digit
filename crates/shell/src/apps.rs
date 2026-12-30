@@ -63,6 +63,10 @@ impl Apps {
         self.entries.borrow().clone()
     }
 
+    pub fn reload(&self) {
+        self.stale.set(true);
+    }
+
     pub fn boost(&self, id: &str) -> i32 {
         let Some(u) = self.used.borrow().get(id).copied() else { return 0 };
         let days = (unix_now() - u.last).max(0) as f64 / 86_400.0;
@@ -218,7 +222,7 @@ fn load() -> Vec<Entry> {
             flatpak_id: desktop.and_then(|d| d.string("X-Flatpak")).filter(|id| !id.is_empty()).map(|id| id.to_string()),
             wm_class,
             exec: exec.to_ascii_lowercase(),
-            icon: info.icon(),
+            icon: kit::terminal::icon(&info),
             info,
         });
     }

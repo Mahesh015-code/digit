@@ -1139,9 +1139,9 @@ fn dock(body: &gtk::Box, t: &toml::Table) {
 }
 
 /// Three installed apps whose own icons aren't already plates, so the styles visibly reshape
-/// them (Steam, kitty, OBS…). Missing ones fall back to their icon names.
+/// them (Steam, Firefox, OBS…). Missing ones fall back to their icon names.
 fn preview_apps() -> Vec<(String, gio::Icon)> {
-    const WANTED: [&str; 10] = ["steam", "kitty", "com.obsproject.Studio", "vesktop", "discord", "blender", "obsidian", "org.kde.krita", "vlc", "org.gimp.GIMP"];
+    const WANTED: [&str; 10] = ["steam", "firefox", "com.obsproject.Studio", "vesktop", "discord", "blender", "obsidian", "org.kde.krita", "vlc", "org.gimp.GIMP"];
     let mut out: Vec<(String, gio::Icon)> = WANTED
         .iter()
         .filter_map(|id| {
@@ -1150,7 +1150,7 @@ fn preview_apps() -> Vec<(String, gio::Icon)> {
         })
         .take(3)
         .collect();
-    for name in ["steam", "kitty", "vlc"] {
+    for name in ["steam", "firefox", "vlc"] {
         if out.len() < 3 && !out.iter().any(|(id, _)| id == name) {
             out.push((name.to_string(), gio::ThemedIcon::new(name).upcast()));
         }

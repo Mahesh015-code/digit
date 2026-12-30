@@ -39,7 +39,7 @@ fn collect(flatpaks: &[flatpak::App]) -> Vec<Entry> {
                 Source::Flatpak { id, .. } => flatpaks.iter().find(|f| f.id == *id).map(|f| f.version.clone()).unwrap_or_default(),
                 _ => String::new(),
             };
-            Some(Entry { name: a.display_name().to_string(), path, icon: a.icon(), source, version })
+            Some(Entry { name: a.display_name().to_string(), path, icon: kit::terminal::icon(&a), source, version })
         })
         .collect();
     out.sort_by_key(|e| e.name.to_lowercase());

@@ -47,11 +47,10 @@ add 755 data/session/digit-session "$bin/digit-session"
 add 644 data/wallpapers/Still.png "$share/backgrounds/digit-still.png"
 for app in $APPS; do
     add 644 "data/applications/dev.digit.$app.desktop" "$share/applications/dev.digit.$app.desktop"
-    icon=icons/hicolor/scalable/apps/dev.digit.$app.svg
-    add 644 "data/$icon" "$share/$icon"
 done
-icon=icons/hicolor/scalable/apps/dev.digit.Terminal.svg
-add 644 "data/$icon" "$share/$icon"
+for icon in data/icons/hicolor/scalable/apps/*.svg; do
+    add 644 "$icon" "$share/${icon#data/}"
+done
 if [[ -n $fonts ]]; then
     while read -r sum file url; do
         add 644 "$fonts/$file" "$share/fonts/digit/$file"

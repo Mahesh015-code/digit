@@ -24,7 +24,7 @@ fn bar(fraction: f64) -> gtk::ProgressBar {
 
 fn app_icon(id: &str) -> gtk::Image {
     let themed = gtk::gdk::Display::default().is_some_and(|d| gtk::IconTheme::for_display(&d).has_icon(id));
-    let image = match gio_unix::DesktopAppInfo::new(id).and_then(|a| a.icon()) {
+    let image = match gio_unix::DesktopAppInfo::new(id).and_then(|a| kit::terminal::icon(&a)) {
         Some(i) => gtk::Image::from_gicon(&i),
         None if themed => gtk::Image::from_icon_name(id),
         None => gtk::Image::from_icon_name("application-x-executable"),

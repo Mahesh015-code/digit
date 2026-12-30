@@ -10,6 +10,7 @@ FONTS ?= target/fonts
 
 BINS := digit digitctl digit-settings digit-store digit-files digit-snap
 APPS := Settings Store Files Snap
+ICONS := $(notdir $(wildcard data/icons/hicolor/scalable/apps/*.svg))
 FONT_FILES := $(shell cut -d' ' -f2 packaging/fonts.txt)
 BIN = $(DESTDIR)$(PREFIX)/bin
 SHARE = $(DESTDIR)$(PREFIX)/share
@@ -40,8 +41,8 @@ install:
 uninstall:
 	rm -f "$(SHARE)/backgrounds/digit-still.png"
 	for b in $(BINS) digit-session; do rm -f "$(BIN)/$$b"; done
-	for f in $(APPS); do rm -f "$(SHARE)/applications/dev.digit.$$f.desktop" "$(SHARE)/icons/hicolor/scalable/apps/dev.digit.$$f.svg"; done
-	rm -f "$(SHARE)/icons/hicolor/scalable/apps/dev.digit.Terminal.svg"
+	for f in $(APPS); do rm -f "$(SHARE)/applications/dev.digit.$$f.desktop"; done
+	for f in $(ICONS); do rm -f "$(SHARE)/icons/hicolor/scalable/apps/$$f"; done
 	for f in $(FONT_FILES) 'ReadexPro[HEXP,wght].ttf' 'Rubik[wght].ttf'; do rm -f "$(SHARE)/fonts/digit/$$f"; done
 	if [ -d "$(SHARE)/fonts/digit" ]; then rmdir --ignore-fail-on-non-empty "$(SHARE)/fonts/digit"; fi
 	@if $(PACKAGED); then echo "The login sessions stay: they belong to Digit's package."; else $(MAKE) --no-print-directory uninstall-system; fi

@@ -806,6 +806,9 @@ impl App {
         if before.icon_theme != next.icon_theme {
             crate::icons::theme(next.icon_theme.as_deref());
         }
+        if before.dock.icons != next.dock.icons {
+            self.apps.reload();
+        }
         let corners_moved = before.corners != next.corners || before.monitor_corners != next.monitor_corners;
         if before.dock.mode != next.dock.mode {
             crate::dock::follow_setting();

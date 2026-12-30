@@ -262,7 +262,7 @@ fn group(content: &gtk::Box, title: &str) {
 
 fn catalog() -> Catalog {
     let mut apps: Vec<_> = gio::AppInfo::all().into_iter().filter(|a| a.should_show())
-        .filter_map(|a| Some((a.id()?.to_string(), a.display_name().to_string(), a.icon()))).collect();
+        .filter_map(|a| Some((a.id()?.to_string(), a.display_name().to_string(), kit::terminal::icon(&a)))).collect();
     apps.sort_by_cached_key(|e| e.1.to_lowercase());
     Rc::new(apps)
 }

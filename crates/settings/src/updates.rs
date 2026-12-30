@@ -248,7 +248,7 @@ fn load_flatpak(card: Rc<gtk::Box>) {
                         _ => "New build available".to_string(),
                     };
                     let (r, _) = ui::row(None, &name, &sub);
-                    let image = match desktop.as_ref().and_then(|d| d.icon()) {
+                    let image = match desktop.as_ref().and_then(kit::terminal::icon) {
                         Some(i) => gtk::Image::from_gicon(&i),
                         None => gtk::Image::from_icon_name("application-x-executable"),
                     };

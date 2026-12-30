@@ -88,7 +88,7 @@ fn visit_files(path: &Path, cancel: Option<&gio::Cancellable>, mut visit: impl F
                 .unwrap_or_else(|| info.display_name().to_string()),
             icon: app
                 .as_ref()
-                .and_then(|a| a.icon())
+                .and_then(kit::terminal::icon)
                 .or_else(|| info.icon())
                 .and_then(|i| i.to_string())
                 .map(|i| i.to_string()),

@@ -1,7 +1,12 @@
 use crate::art::Style;
 use gtk::{gdk, gio, glib, prelude::*};
 
-const BUNDLED: &[(&str, &[u8])] = &[("niri", include_bytes!("../../../data/icons/niri.svg"))];
+const BUNDLED: &[(&str, &[u8])] = &[
+    ("niri", include_bytes!("../../../data/icons/niri.svg")),
+    ("digit-recent", include_bytes!("../../../data/icons/digit-recent.svg")),
+    ("digit-trash", include_bytes!("../../../data/icons/digit-trash.svg")),
+    ("digit-trash-full", include_bytes!("../../../data/icons/digit-trash-full.svg")),
+];
 
 pub fn install(display: &gdk::Display) {
     let root = glib::user_data_dir().join("digit/icons");
@@ -70,6 +75,11 @@ pub fn dock_theme(display: &gdk::Display, key: &DockKey) -> gtk::IconTheme {
     })
 }
 
+pub fn stack_icon(key: &DockKey, own: &str, themed: &[&str]) -> gio::Icon {
+    let own = [own];
+    gio::ThemedIcon::from_names(if key.theme == "Adwaita" { &own } else { themed }).upcast()
+}
+
 pub fn dock_icon(theme: &gtk::IconTheme, icon: Option<&gio::Icon>, app_id: &str, key: &DockKey) -> Option<gdk::Paintable> {
     let paintable = match icon {
         Some(icon) => theme.lookup_by_gicon(icon, key.px, key.scale, gtk::TextDirection::Ltr, gtk::IconLookupFlags::empty()),
@@ -97,6 +107,18 @@ mod tests {
             }
             assert_eq!(source_theme(Style::parse("native"), active), active);
         }
+    }
+
+    #[test]
+    fn recent_files_and_trash_are_digits_own_until_an_icon_pack_is_used() {
+        let first = |style, active: &str| {
+            let icon = stack_icon(&DockKey::new(style, active, 64, 1), "digit-trash", &["user-trash"]);
+            icon.downcast::<gio::ThemedIcon>().unwrap().names()[0].to_string()
+        };
+        assert_eq!(first(Style::Light, "Papirus"), "digit-trash");
+        assert_eq!(first(Style::Native, "Adwaita"), "digit-trash");
+        assert_eq!(first(Style::Native, "Papirus"), "user-trash");
+        assert!(["digit-recent", "digit-trash", "digit-trash-full"].iter().all(|n| BUNDLED.iter().any(|b| b.0 == *n)));
     }
 
     #[test]

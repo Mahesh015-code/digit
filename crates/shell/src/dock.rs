@@ -1206,19 +1206,20 @@ fn rebuild(st: &Shared) {
     let style = s.style;
     let px = s.geo.icon_px();
     let full = s.trash_full;
-    let wanted: Vec<_> = items.iter().map(|it| {
-        let icon = match it.kind {
-            Kind::App => it.entry.and_then(|i| list.get(i)?.icon.clone()),
-            Kind::Recent => Some(gio::ThemedIcon::from_names(&["folder-recent", "document-open-recent", "folder"]).upcast()),
-            Kind::Trash => Some(gio::ThemedIcon::from_names(if full { &["user-trash-full", "user-trash"][..] } else { &["user-trash"][..] }).upcast()),
-            Kind::Apps => None,
-        };
-        (it.key.clone(), icon)
-    }).collect();
     drop(s);
     let scale = window.scale_factor().max(1);
     let active = gtk::Settings::default().and_then(|s| s.gtk_icon_theme_name()).unwrap_or_else(|| "Adwaita".into());
     let key = crate::icons::DockKey::new(style, &active, px, scale);
+    let wanted: Vec<_> = items.iter().map(|it| {
+        let icon = match it.kind {
+            Kind::App => it.entry.and_then(|i| list.get(i)?.icon.clone()),
+            Kind::Recent => Some(crate::icons::stack_icon(&key, "digit-recent", &["folder-recent", "document-open-recent", "folder"])),
+            Kind::Trash if full => Some(crate::icons::stack_icon(&key, "digit-trash-full", &["user-trash-full", "user-trash"])),
+            Kind::Trash => Some(crate::icons::stack_icon(&key, "digit-trash", &["user-trash"])),
+            Kind::Apps => None,
+        };
+        (it.key.clone(), icon)
+    }).collect();
     {
         let mut s = st.borrow_mut();
         if s.icon_key.as_ref() != Some(&key) {
