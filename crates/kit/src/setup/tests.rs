@@ -299,64 +299,31 @@ fn fake_command(root: &Path, name: &str, body: &str) {
 }
 
 #[test]
-fn foreign_hyprland_applies_only_the_changed_options() {
-    isolated_on("foreign_hyprland_applies_only_the_changed_options", Kind::Hyprland, None, |root| {
-        fake_command(root, "hyprctl", r#"
-            test "$1" = eval
-            printf '%s' "$2" > "$XDG_RUNTIME_DIR/live.lua"
-            echo ok"#);
-        crate::prefs::set("hypr_gaps_in", 9.into()).unwrap();
-        crate::prefs::set("hypr_kb_layout", "tr".into()).unwrap();
-        apply_edit(&["hypr_gaps_in".into()]).unwrap();
-        let lua = std::fs::read_to_string(root.join("live.lua")).unwrap();
-        assert!(lua.contains("gaps_in = 9"));
-        assert!(!lua.contains("kb_layout") && !lua.contains("hl.bind") && !lua.contains("animations"));
-        assert!(!root.join("hypr").exists() && !root.join("digit/hyprland").exists());
-        let before = shortcuts();
-        crate::keybinds::set_custom(&[("SUPER + F10".into(), "echo test".into(), "My command".into())]).unwrap();
-        apply_shortcuts(&before).unwrap();
-        let lua = std::fs::read_to_string(root.join("live.lua")).unwrap();
-        assert!(lua.contains("SUPER + F10") && !lua.contains("SUPER + Return"));
-        let mock = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skills/digit-engineering/scripts/hl-mock.lua");
-        if mock.exists() && let Ok(out) = Command::new("lua").arg(mock).arg(root.join("live.lua")).output() {
-            assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-            assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "SUPER + F10");
-        }
-        fake_command(root, "hyprctl", "echo 'error: failed to apply'");
-        assert!(apply_edit(&["hypr_gaps_in".into()]).is_err());
-    });
+fn foreign_hyprland_saves_only_for_the_next_digit_login() {
+    isolated_on("foreign_hyprland_saves_only_for_the_next_digit_login", Kind::Hyprland, None, check_deferred_settings);
 }
 
 #[test]
-fn foreign_niri_layers_edits_over_a_read_only_personal_config() {
-    isolated("foreign_niri_layers_edits_over_a_read_only_personal_config", None, |root| {
-        use std::fs;
-        fs::create_dir(root.join("niri")).unwrap();
-        let personal = root.join("niri/config.kdl");
-        let original = "layout { gaps 1; }\ninput { keyboard { repeat-rate 20; }; }\n";
-        fs::write(&personal, original).unwrap();
-        fake_command(root, "niri", r#"
-            if [ "$1" = validate ]; then
-                PATH="${PATH#*:}"
-                if command -v niri >/dev/null; then exec niri "$@"; fi
-                exit 0
-            fi
-            test "$1 $2 $3 $4" = 'msg action load-config-file --path'
-            cp "$5" "$XDG_RUNTIME_DIR/live.kdl""#);
-        crate::prefs::set("hypr_gaps_in", 7.into()).unwrap();
-        crate::prefs::set("hypr_repeat_rate", 40.into()).unwrap();
-        apply_edit(&["hypr_gaps_in".into()]).unwrap();
-        let live = root.join("live.kdl");
-        let kdl = fs::read_to_string(&live).unwrap();
-        assert!(kdl.contains("gaps 14") && !kdl.contains("repeat-rate"));
-        apply_edit(&["hypr_repeat_rate".into()]).unwrap();
-        let kdl = fs::read_to_string(&live).unwrap();
-        assert!(kdl.contains("gaps 14") && kdl.contains("repeat-rate 40"));
-        assert!(kdl.contains(&format!("include \"{}\"", personal.display())));
-        assert!(!kdl.contains("binds {") && !kdl.contains("spawn-at-startup"));
-        assert_eq!(fs::read_to_string(personal).unwrap(), original);
-        fake_command(root, "niri", "exit 1");
-        assert!(apply_edit(&["hypr_border".into()]).is_err());
-        assert_eq!(fs::read_to_string(root.join("digit/unused-socket/settings.kdl")).unwrap(), kdl);
-    });
+fn foreign_niri_saves_only_for_the_next_digit_login() {
+    isolated_on("foreign_niri_saves_only_for_the_next_digit_login", Kind::Niri, None, check_deferred_settings);
+}
+
+fn check_deferred_settings(root: &Path) {
+    for command in ["hyprctl", "niri", "xrandr"] {
+        fake_command(root, command, r#"touch "$XDG_RUNTIME_DIR/called"; exit 1"#);
+    }
+    crate::prefs::set("hypr_gaps_in", 9.into()).unwrap();
+    crate::keybinds::set_custom(&[("SUPER + F10".into(), "echo test".into(), "My command".into())]).unwrap();
+    apply().unwrap();
+    assert!(!sync_all().unwrap());
+    assert!(!root.join("called").exists());
+    assert!(!root.join("digit/hyprland").exists() && !root.join("digit/niri").exists());
+    let (wm, file, gaps, ext) = match super::kind().unwrap() {
+        Kind::Hyprland => ("hyprland", "digit-decorations.lua", "gaps_in = 9", "lua"),
+        Kind::Niri => ("niri", "digit-compositor.kdl", "gaps 18", "kdl"),
+    };
+    prepare(wm).unwrap();
+    let dir = root.join("digit").join(wm).join("digit");
+    assert!(std::fs::read_to_string(dir.join(file)).unwrap().contains(gaps));
+    assert!(std::fs::read_to_string(dir.join(format!("digit-keybinds.{ext}"))).unwrap().contains("echo test"));
 }

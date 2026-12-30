@@ -41,7 +41,7 @@ thread_local! {
 }
 
 pub fn enabled() -> bool {
-    if !crate::compositor::niri_running() || !kit::setup::manages_niri_windows() {
+    if !kit::niriconf::installed() || !crate::compositor::niri_running() {
         return false;
     }
     let path = kit::niriconf::niri().join("digit-windows.kdl");
@@ -196,7 +196,7 @@ fn place(id: u64, g: Geo, float: bool) {
 }
 
 pub fn snap(app: &Rc<App>, which: &str) {
-    if !crate::compositor::niri_running() || !kit::setup::manages_niri_windows() {
+    if !kit::niriconf::installed() || !crate::compositor::niri_running() {
         return;
     }
     let which = which.to_string();

@@ -292,7 +292,7 @@ pub fn workspace_monitors(prefs: &toml::Table) -> std::collections::BTreeMap<Str
     monitors
 }
 
-pub(crate) fn workspaces(prefs: &toml::Table) -> String {
+fn workspaces(prefs: &toml::Table) -> String {
     let mut monitors = workspace_monitors(prefs);
     let primary = crate::prefs::text(prefs, "primary_monitor", "");
     // An explicit workspace assignment takes precedence over the primary default.
@@ -379,17 +379,12 @@ fn compositor() -> String {
 const GAMES: &str = "^(gamescope|steam_app_.*|.*\\.exe)$";
 
 fn compositor_with(t: &toml::Table, motion: bool, reduced: bool) -> String {
-    settings(t, motion, reduced, crate::setup::Selection::All)
-}
-
-pub(crate) fn settings(t: &toml::Table, motion: bool, reduced: bool, edit: crate::setup::Selection) -> String {
     // Compositor animations off under Motion and effects stills the compositor like Reduce motion.
     let motion = motion || !crate::prefs::flag(t, "compositor_motion", true);
     let pick = |key: &str| t.get(&format!("hypr_{key}")).cloned();
-    let has = |key: &str| edit.has(&format!("hypr_{key}"));
-    let text = |key: &str, def: &str| has(key).then(|| pick(key).and_then(|v| v.as_str().map(str::to_string)).unwrap_or_else(|| def.to_string()));
-    let num = |key: &str, def: f64| has(key).then(|| pick(key).and_then(|v| v.as_float().or_else(|| v.as_integer().map(|i| i as f64))).unwrap_or(def));
-    let flag = |key: &str, def: bool| has(key).then(|| pick(key).and_then(|v| v.as_bool()).unwrap_or(def));
+    let text = |key: &str, def: &str| pick(key).and_then(|v| v.as_str().map(str::to_string)).or_else(|| Some(def.to_string()));
+    let num = |key: &str, def: f64| pick(key).and_then(|v| v.as_float().or_else(|| v.as_integer().map(|i| i as f64))).or(Some(def));
+    let flag = |key: &str, def: bool| pick(key).and_then(|v| v.as_bool()).or(Some(def));
     let int = |v: f64| format!("{}", v.round() as i64);
     let mut input = Vec::new();
     let mut touch = Vec::new();
@@ -447,9 +442,9 @@ pub(crate) fn settings(t: &toml::Table, motion: bool, reduced: bool, edit: crate
     if !touch.is_empty() {
         input.push(format!("touchpad = {{ {} }}", touch.join(", ")));
     }
-    if has("tiling") { general.push(format!("layout = {}", lua_str(tiled_layout(t)))); }
+    general.push(format!("layout = {}", lua_str(tiled_layout(t))));
     // Fullscreen windows that ask to tear (games with vsync off), or that a window rule lets.
-    if let Some(v) = flag("tearing", false) { general.push(format!("allow_tearing = {v}")); }
+    general.push(format!("allow_tearing = {}", crate::prefs::flag(t, "hypr_tearing", false)));
     if let Some(v) = num("gaps_in", 4.0) {
         general.push(format!("gaps_in = {}", int(v)));
     }
@@ -460,8 +455,8 @@ pub(crate) fn settings(t: &toml::Table, motion: bool, reduced: bool, edit: crate
         general.push(format!("border_size = {}", int(v)));
     }
     // The focused window's border: digit's accent, or the plain grey of digit's default look.
-    if edit.has("border_color") {
-        let c = crate::prefs::text(t, "border_color", "accent");
+    let colors = t.get("border_color").and_then(|v| v.as_str().map(str::to_string)).or_else(|| Some("accent".to_string()));
+    if let Some(c) = colors {
         let (active, inactive) = if c == "default" {
             ("rgba(595959ff)".to_string(), "rgba(5959591a)".to_string())
         } else {
@@ -471,7 +466,7 @@ pub(crate) fn settings(t: &toml::Table, motion: bool, reduced: bool, edit: crate
     }
     let mut decoration = Vec::new();
     // Reduced effects switch the compositor's shadows and blur off too.
-    let flag = |key: &str, def: bool| if reduced && has(key) && (key == "shadow" || key == "blur") { Some(false) } else { flag(key, def) };
+    let flag = |key: &str, def: bool| if reduced && (key == "shadow" || key == "blur") { Some(false) } else { flag(key, def) };
     if let Some(on) = flag("shadow", true) {
         let range = match text("shadow_size", "medium").as_deref() {
             Some("soft") => 8,
@@ -488,14 +483,11 @@ pub(crate) fn settings(t: &toml::Table, motion: bool, reduced: bool, edit: crate
         };
         decoration.push(format!("blur = {{ enabled = {on}, size = {size}, passes = {passes} }}"));
     }
-    let mut out = String::new();
-    let mut sections = Vec::new();
-    if edit.has("compositor_motion") {
-        sections.push(format!("    animations = {{ enabled = {} }},", !motion));
-    }
+    let mut out = String::from("-- Settings > Compositor\n");
+    let mut sections = vec![format!("    animations = {{ enabled = {} }},", !motion)];
     // Super and the wheel step through workspaces: one step per notch, no faster than niri allows
     // (its suggested wheel cooldown), instead of Hyprland's slower default of 300 ms.
-    if matches!(edit, crate::setup::Selection::All) { sections.push("    binds = { scroll_event_delay = 150 },".to_string()); }
+    sections.push("    binds = { scroll_event_delay = 150 },".to_string());
     // A full-screen app that asks for HDR or wide color switches the display only when the user
     // allowed it in Displays (which needs a display in 10-bit color). Hyprland's own default
     // switches an 8-bit display too, then warns that wide color is on without 10-bit.
@@ -506,12 +498,7 @@ pub(crate) fn settings(t: &toml::Table, motion: bool, reduced: bool, edit: crate
         Some("always") => 1,
         _ => 0,
     };
-    let mut render = Vec::new();
-    if edit.has("hdr_fullscreen") {
-        render.push(format!("cm_auto_hdr = {}", i32::from(crate::prefs::flag(t, "hdr_fullscreen", false))));
-    }
-    if has("scanout") { render.push(format!("direct_scanout = {scanout}")); }
-    if !render.is_empty() { sections.push(format!("    render = {{ {} }},", render.join(", "))); }
+    sections.push(format!("    render = {{ cm_auto_hdr = {}, direct_scanout = {scanout} }},", i32::from(crate::prefs::flag(t, "hdr_fullscreen", false))));
     if !input.is_empty() {
         sections.push(format!("    input = {{\n{}\n    }},", input.iter().map(|l| format!("        {l},")).collect::<Vec<_>>().join("\n")));
     }
@@ -522,7 +509,6 @@ pub(crate) fn settings(t: &toml::Table, motion: bool, reduced: bool, edit: crate
         sections.push(format!("    decoration = {{\n{}\n    }},", decoration.iter().map(|l| format!("        {l},")).collect::<Vec<_>>().join("\n")));
     }
     if !sections.is_empty() {
-        out.push_str("-- Settings > Compositor\n");
         out.push_str(&format!("hl.config({{\n{}\n}})\n", sections.join("\n")));
     }
     if scanout == 2 {
@@ -620,16 +606,6 @@ fn generate(root: &std::path::Path) -> Result<bool, String> {
 /// Shortcuts in effect, as far as Hyprland can do them.
 pub fn shortcuts() -> Vec<Bind> {
     keybinds::effective().into_iter().filter(supports).collect()
-}
-
-/// hyprctl may return a Lua error on stdout even with a zero exit status.
-pub fn eval(body: &str) -> Result<(), String> {
-    if body.is_empty() { return Ok(()); }
-    let expr = format!("(function()\n{body}\nend)()");
-    let output = std::process::Command::new("hyprctl").args(["eval", &expr]).output().map_err(|e| e.to_string())?;
-    let reply = String::from_utf8_lossy(&output.stdout);
-    if output.status.success() && reply.trim() == "ok" { return Ok(()); }
-    Err(format!("Hyprland refused the change: {}{}", reply.trim(), String::from_utf8_lossy(&output.stderr).trim()))
 }
 
 fn run(argv: &[&str]) -> Option<String> {

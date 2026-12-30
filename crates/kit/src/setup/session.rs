@@ -56,16 +56,6 @@ fn current(kind: Kind) -> Option<&'static Session> {
     SESSION.get_or_init(|| inspect(kind)).as_ref()
 }
 
-pub(super) fn niri_config() -> PathBuf {
-    let config = match current(Kind::Niri) {
-        Some(peer) => peer.config.clone(),
-        None => inherited_config(),
-    };
-    if let Some(path) = config { return path; }
-    let user = gtk::glib::user_config_dir().join("niri/config.kdl");
-    if user.exists() { user } else { PathBuf::from("/etc/niri/config.kdl") }
-}
-
 fn inherited_config() -> Option<PathBuf> {
     std::env::var_os("NIRI_CONFIG").filter(|s| !s.is_empty()).map(PathBuf::from)
 }

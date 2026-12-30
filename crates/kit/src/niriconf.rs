@@ -198,24 +198,14 @@ fn compositor() -> String {
 }
 
 fn compositor_with(t: &toml::Table, motion: bool, reduced: bool) -> String {
-    settings(t, motion, reduced, crate::setup::Selection::All)
-}
-
-pub(crate) fn settings(t: &toml::Table, motion: bool, reduced: bool, edit: crate::setup::Selection) -> String {
     let motion = motion || !crate::prefs::flag(t, "compositor_motion", true);
     let pick = |key: &str| t.get(&format!("hypr_{key}")).cloned();
-    let has = |key: &str| edit.has(&format!("hypr_{key}"));
-    let text = |key: &str, def: &str| has(key).then(|| pick(key).and_then(|v| v.as_str().map(str::to_string)).unwrap_or_else(|| def.to_string()));
-    let num = |key: &str, def: f64| has(key).then(|| pick(key).and_then(|v| v.as_float().or_else(|| v.as_integer().map(|i| i as f64))).unwrap_or(def));
-    let flag = |key: &str, def: bool| has(key).then(|| pick(key).and_then(|v| v.as_bool()).unwrap_or(def));
-    let niri_text = |key: &str, def: &str| {
-        let key = format!("niri_{key}");
-        edit.has(&key).then(|| crate::prefs::text(t, &key, def))
-    };
-    let niri_flag = |key: &str, def: bool| {
-        let key = format!("niri_{key}");
-        edit.has(&key).then(|| crate::prefs::flag(t, &key, def))
-    };
+    let text = |key: &str, def: &str| pick(key).and_then(|v| v.as_str().map(str::to_string)).or_else(|| Some(def.to_string()));
+    let num = |key: &str, def: f64| pick(key).and_then(|v| v.as_float().or_else(|| v.as_integer().map(|i| i as f64))).or(Some(def));
+    let flag = |key: &str, def: bool| pick(key).and_then(|v| v.as_bool()).or(Some(def));
+    // niri's own settings, with no Hyprland counterpart.
+    let niri_text = |key: &str, def: &str| t.get(&format!("niri_{key}")).and_then(|v| v.as_str().map(str::to_string)).or_else(|| Some(def.to_string()));
+    let niri_flag = |key: &str, def: bool| t.get(&format!("niri_{key}")).and_then(|v| v.as_bool()).or(Some(def));
     let mut out = String::new();
     let mut xkb = Vec::new();
     if let Some(v) = text("kb_layout", "us") {
@@ -313,16 +303,16 @@ pub(crate) fn settings(t: &toml::Table, motion: bool, reduced: bool, edit: crate
         layout.push(format!("    preset-column-widths {{\n{}\n    }}", widths.iter().map(|w| format!("        proportion {w}")).collect::<Vec<_>>().join("\n")));
     }
     // The focused window is marked by a border or a ring around it, in digit's accent.
-    if edit.has("niri_highlight") || has("border") || edit.has("border_color") {
-        let width = pick("border").and_then(|v| v.as_float().or_else(|| v.as_integer().map(|i| i as f64))).unwrap_or(2.0);
-        let highlight = crate::prefs::text(t, "niri_highlight", "border");
-        let w = width.round().max(1.0) as i64;
+    let highlight = niri_text("highlight", "border");
+    let width = num("border", 2.0);
+    if highlight.is_some() || width.is_some() {
+        let w = width.unwrap_or(2.0).round().max(1.0) as i64;
         let (active, inactive) = border_colors();
         // niri's border is off until a file turns it on, so say "on" explicitly.
         let on = |name: &str| format!("    {name} {{\n        on\n        width {w}\n        active-color {}\n        inactive-color {}\n    }}", kdl_str(&active), kdl_str(&inactive));
         let off = |name: &str| format!("    {name} {{\n        off\n    }}");
-        match highlight.as_str() {
-            _ if width < 0.5 => {
+        match highlight.as_deref().unwrap_or("border") {
+            _ if width.is_some_and(|v| v < 0.5) => {
                 layout.push(off("border"));
                 layout.push(off("focus-ring"));
             }
@@ -341,7 +331,7 @@ pub(crate) fn settings(t: &toml::Table, motion: bool, reduced: bool, edit: crate
         }
     }
     // Reduced effects switch the compositor's shadows and blur off too.
-    let flag = |key: &str, def: bool| if reduced && has(key) && (key == "shadow" || key == "blur") { Some(false) } else { flag(key, def) };
+    let flag = |key: &str, def: bool| if reduced && (key == "shadow" || key == "blur") { Some(false) } else { flag(key, def) };
     if let Some(on) = flag("shadow", true) {
         let softness = match text("shadow_size", "medium").as_deref() {
             Some("soft") => 16,
@@ -357,7 +347,7 @@ pub(crate) fn settings(t: &toml::Table, motion: bool, reduced: bool, edit: crate
     if !layout.is_empty() {
         out.push_str(&format!("layout {{\n{}\n}}\n\n", layout.join("\n")));
     }
-    let mut cursor = if edit.has("cursor_theme") { crate::cursors::niri(t) } else { Vec::new() };
+    let mut cursor = crate::cursors::niri(t);
     if niri_flag("hide_cursor", false) == Some(true) {
         cursor.push("    hide-when-typing".into());
     }
@@ -368,7 +358,7 @@ pub(crate) fn settings(t: &toml::Table, motion: bool, reduced: bool, edit: crate
         let zoom = match z.as_str() { "small" => "0.35", "large" => "0.65", _ => "0.5" };
         out.push_str(&format!("overview {{\n    zoom {zoom}\n}}\n\n"));
     }
-    match if motion && edit.has("niri_motion") { Some("off".to_string()) } else { niri_text("motion", "normal") }.as_deref() {
+    match if motion { Some("off".to_string()) } else { niri_text("motion", "normal") }.as_deref() {
         Some("slow") => out.push_str("animations {\n    slowdown 2.0\n}\n\n"),
         Some("off") => out.push_str("animations {\n    off\n}\n\n"),
         _ => {}
@@ -408,7 +398,7 @@ fn decorations() -> String {
 
 // niri uses the FIRST matching output block, rather than merging duplicate blocks.
 // Keep startup focus in the same Settings-owned block as the output's mode and position.
-pub(crate) fn primary(prefs: &toml::Table, outputs: &str) -> String {
+fn primary(prefs: &toml::Table, outputs: &str) -> String {
     let name = crate::prefs::text(prefs, "primary_monitor", "");
     let header = format!("output {} {{", kdl_str(&name));
     let mut text = String::new();

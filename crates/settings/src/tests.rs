@@ -67,7 +67,7 @@ fn settings_controls_and_dialogs() {
         return;
     }
     assert!(warning.has_css_class("session-warning"));
-    assert!(warning.tooltip_text().unwrap().contains("niri with Digit"));
+    assert!(warning.tooltip_text().unwrap().contains("next login to “niri with Digit”"));
     assert!(warning.next_sibling().unwrap().has_css_class("ctl"));
     window.destroy();
     for (page, control) in [(crate::compositor::build(), "Border width"), (crate::keyboard::build(), "Typing"), (crate::rules::build(), "New rule")] {

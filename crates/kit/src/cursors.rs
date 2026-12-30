@@ -150,7 +150,8 @@ pub(crate) fn niri(prefs: &toml::Table) -> Vec<String> {
 pub(crate) fn apply_live() {
     let prefs = crate::prefs::read();
     if !prefs.contains_key("cursor_theme") && !prefs.contains_key("cursor_size") { return; }
-    if crate::setup::kind() == Some(crate::setup::Kind::Hyprland)
+    if crate::setup::installed()
+        && crate::setup::kind() == Some(crate::setup::Kind::Hyprland)
         && std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some()
     {
         let (theme, size) = current(&crate::prefs::read());

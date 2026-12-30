@@ -10,9 +10,10 @@ pub(crate) fn save(key: &str, value: toml::Value) -> bool {
 }
 
 /// Regenerates digit's part of the compositor config in the background.
-fn apply_compositor(keys: Vec<String>) {
-    glib::spawn_future_local(async move {
-        match gio::spawn_blocking(move || kit::setup::apply_edit(&keys)).await {
+fn apply_compositor() {
+    if !kit::setup::installed() { return; }
+    glib::spawn_future_local(async {
+        match gio::spawn_blocking(kit::setup::apply).await {
             Ok(Ok(())) => {},
             Ok(Err(e)) => ui::fail(&format!("Saved, but could not apply to the compositor: {e}")),
             Err(_) => ui::fail("Saved, but could not apply to the compositor"),
@@ -43,7 +44,7 @@ pub(crate) fn save_many(values: &[(&str, toml::Value)]) -> bool {
     // Compositor settings (and the accent, which colors niri's window border) go straight into
     // digit's part of the compositor config.
     if values.iter().any(|(key, _)| key.starts_with("hypr_") || key.starts_with("niri_") || matches!(*key, "spaces_always" | "window_rules" | "ui_accent" | "border_color" | "reduce_motion" | "reduced_effects" | "compositor_motion" | "terminal" | "theme_qt" | "nvidia_env" | "cursor_theme" | "cursor_size" | "hdr_fullscreen")) {
-        apply_compositor(values.iter().map(|(key, _)| key.to_string()).collect());
+        apply_compositor();
     }
     if values.iter().any(|(key, _)| matches!(*key, "button_maximize" | "button_close")) {
         glib::spawn_future_local(async {
@@ -662,14 +663,11 @@ fn set_windows(free: bool) -> bool {
         ui::fail("Could not write the window mode");
         return false;
     }
+    if !kit::niriconf::installed() {
+        ui::done("Saved for your next niri with Digit session");
+        return true;
+    }
     glib::spawn_future_local(async move {
-        if !kit::niriconf::installed() {
-            let result = gio::spawn_blocking(|| kit::setup::apply_edit(&["window_mode".into()])).await;
-            if !matches!(result, Ok(Ok(()))) {
-                ui::fail("Window mode saved, but niri couldn't apply it");
-                return;
-            }
-        }
         glib::timeout_future(Duration::from_millis(400)).await;
         if gio::spawn_blocking(move || crate::niri::retile(free)).await.is_ok() {
             ui::done(if free { "Windows now float freely" } else { "Windows are tiled in columns again" });

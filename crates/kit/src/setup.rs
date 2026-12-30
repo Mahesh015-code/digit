@@ -2,9 +2,6 @@
 //! `hyprconf`, niri through `niriconf`. Settings and the shell talk to this.
 
 mod generation;
-mod live;
-pub use live::{apply_edit, apply_shortcuts, manages_niri_windows};
-pub(crate) use live::Selection;
 pub(crate) mod session;
 pub(crate) use generation::generate;
 
@@ -71,12 +68,13 @@ pub(crate) fn entry(root: &std::path::Path, main: &str, body: &str, user: &str, 
 
 /// Regenerates digit's part of the config after a setting or shortcut changed.
 pub fn apply() -> Result<(), String> {
+    if !installed() { return Ok(()); }
     let result = match kind() {
         Some(Kind::Hyprland) => hyprconf::apply(),
         Some(Kind::Niri) => niriconf::sync().map(|_| ()),
         None => Ok(()),
     };
-    if result.is_ok() && installed() { crate::cursors::apply_live(); }
+    if result.is_ok() { crate::cursors::apply_live(); }
     result
 }
 

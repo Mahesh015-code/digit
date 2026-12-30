@@ -277,7 +277,7 @@ fn header(window: &gtk::ApplicationWindow) -> gtk::Widget {
         warning.set_valign(gtk::Align::Center);
         warning.set_margin_end(6);
         let session = kit::setup::kind().map_or("a Digit session".to_string(), |kind| format!("“{} with Digit”", kind.name()));
-        let message = format!("Digit is running outside its own session.\nChoose {session} at login to keep compositor changes.");
+        let message = format!("Shell changes apply now.\nCompositor settings are saved for your next login to {session}.");
         warning.set_tooltip_text(Some(&message));
         warning.update_property(&[gtk::accessible::Property::Label(&message)]);
         bar.append(&warning);

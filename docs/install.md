@@ -127,9 +127,10 @@ overwrites them.
 
 If you start Digit inside a regular Hyprland or niri session, Settings shows a
 yellow exclamation mark beside the window buttons. Hover over it for details.
-Settings saves your choices in Digit and applies supported changes to the running
-compositor. A config reload or logout can reset temporary changes. Choose the
-Digit session at login to load your saved settings automatically.
+Shell settings such as wallpaper and dock appearance take effect immediately.
+Digit saves compositor settings, including shortcuts, window rules and display
+layouts, for your next login to the corresponding Digit session. Your current
+compositor keeps its own settings.
 
 ## Uninstalling
 

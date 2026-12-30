@@ -189,9 +189,7 @@ fn trim(v: f64) -> String {
 }
 
 fn apply_now(wm: Wm, outs: &[Out]) -> Result<(), String> {
-    if wm == Wm::Hypr {
-        return kit::hyprconf::eval(&hypr_lua(outs, ""));
-    }
+    if !kit::niriconf::installed() { return Err("No active niri with Digit session".into()); }
     if wm != Wm::Niri {
         return Err("Display settings work on niri and Hyprland".into());
     }
@@ -349,14 +347,10 @@ fn persist(wm: Wm, outs: &[Out]) -> Result<String, String> {
             let ok = Command::new("niri").args(["validate", "-c"]).arg(test.join("config.kdl")).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status().is_ok_and(|s| s.success());
             let _ = std::fs::remove_dir_all(&test);
             if !ok {
-                return Err("niri did not accept the saved display settings; they stay active until you log out".into());
+                return Err("niri did not accept these display settings".into());
             }
             save_atomic(&dir.join("digit-outputs.kdl"), &text).map_err(|e| e.to_string())?;
-            if kit::niriconf::installed() {
-                kit::niriconf::sync()?;
-            } else {
-                kit::setup::apply_edit(&["outputs".into()])?;
-            }
+            kit::niriconf::sync()?;
             Ok("Saved to Digit's niri display config".into())
         }
         Wm::Hypr => {
@@ -529,12 +523,12 @@ fn save_role(key: &str, value: toml::Value) {
         ui::fail(&e);
         return;
     }
-    if let Err(e) = kit::setup::apply_edit(&[key.to_owned()]) {
+    if let Err(e) = kit::setup::apply() {
         let restored = match old {
             Some(value) => crate::prefs::set(key, value),
             None => crate::prefs::unset(key),
         };
-        if let Err(restore) = restored.and_then(|_| kit::setup::apply_edit(&[key.to_owned()])) {
+        if let Err(restore) = restored.and_then(|_| kit::setup::apply()) {
             ui::fail(&format!("{e}. Could not restore the saved setting: {restore}"));
         } else {
             ui::fail(&e);
@@ -663,7 +657,8 @@ impl Sheet {
 }
 
 pub fn build() -> gtk::Widget {
-    let (scroll, body) = ui::page("Displays", "New settings undo themselves after 15 seconds unless you keep them.");
+    let live = kit::setup::installed();
+    let (scroll, body) = ui::page("Displays", if live { "New settings undo themselves after 15 seconds unless you keep them." } else { "" });
     let (wm, outs) = read();
     if wm == Wm::Other || outs.is_empty() {
         let card = ui::card();
@@ -694,7 +689,7 @@ pub fn build() -> gtk::Widget {
     actions.set_halign(gtk::Align::End);
     actions.set_margin_top(4);
     let reset = ui::button("Reset", "");
-    let apply = ui::button("Apply", "accent");
+    let apply = ui::button(if live { "Apply" } else { "Save for Digit" }, "accent");
     actions.append(&reset);
     actions.append(&apply);
     body.append(&actions);
@@ -1009,7 +1004,12 @@ pub fn build() -> gtk::Widget {
                 ui::done("Nothing changed");
                 return;
             }
-            if wm == Wm::Hypr && kit::hyprconf::installed() {
+            if !live {
+                // Save the layout without changing or reverting the current session's outputs.
+                finish(true);
+                return;
+            }
+            if wm == Wm::Hypr {
                 match hypr_write(&outs) {
                     Ok(old) => s2.borrow_mut().undo = Some(old),
                     Err(e) => {
