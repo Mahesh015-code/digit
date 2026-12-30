@@ -80,6 +80,8 @@ pub struct Config {
     pub wallpaper_layout: String,
     pub wallpapers: std::collections::BTreeMap<String, String>,
     pub clipboard: bool,
+    /// Keeps the clipboard history on disk, so it's there after a restart. Off unless asked for.
+    pub clipboard_keep: bool,
     pub notch_style: String,
     pub menubar: bool,
     pub menubar_app_icon: bool,
@@ -252,6 +254,7 @@ impl Default for Config {
             wallpaper_layout: "same".into(),
             wallpapers: std::collections::BTreeMap::new(),
             clipboard: true,
+            clipboard_keep: false,
             notch_style: "island".into(),
             menubar: true,
             menubar_app_icon: true,

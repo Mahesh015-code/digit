@@ -180,16 +180,7 @@ pub(super) fn clip(paint: &Paint, files: &[FileData], cut: bool) {
         return;
     }
     let list: Vec<gio::File> = files.iter().map(|f| gio::File::for_path(&f.path)).collect();
-    let uris: Vec<String> = list.iter().map(|f| f.uri().to_string()).collect();
-    let gnome = format!("{}\n{}", if cut { "cut" } else { "copy" }, uris.join("\n"));
-    let text = files.iter().map(|f| f.path.to_string_lossy().into_owned()).collect::<Vec<_>>().join("\n");
-    let provider = gdk::ContentProvider::new_union(&[
-        gdk::ContentProvider::for_value(&gdk::FileList::from_array(&list).to_value()),
-        gdk::ContentProvider::for_bytes(COPIED_FILES, &glib::Bytes::from_owned(gnome.into_bytes())),
-        gdk::ContentProvider::for_bytes("text/uri-list", &glib::Bytes::from_owned(format!("{}\r\n", uris.join("\r\n")).into_bytes())),
-        gdk::ContentProvider::for_bytes("text/plain;charset=utf-8", &glib::Bytes::from_owned(text.into_bytes())),
-    ]);
-    let _ = paint.clipboard().set_content(Some(&provider));
+    let _ = paint.clipboard().set_content(Some(&crate::clip::file_provider(&list, cut)));
 }
 
 pub(super) struct ClipboardWatch {

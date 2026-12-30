@@ -2526,7 +2526,54 @@ fn scopes(body: &gtk::Box, t: &toml::Table) {
 fn clipboard(body: &gtk::Box, t: &toml::Table) {
     let clip = section(body, "Clipboard");
     let lists = keys("clipboard").map(|k| format!("{k} lists")).unwrap_or_else(|| "Lists".into());
-    toggle(&clip, "content_paste", "Clipboard history", &format!("{lists} recent copies with color conversions. Kept only in memory; password managers' copies are skipped. Applies after digit restarts"), "clipboard", prefs::get_bool(&t, "clipboard", true));
+    let history = toggle(&clip, "content_paste", "Clipboard history", &format!("{lists} recent copies: text, colors, images and files. Password managers' copies are skipped. Applies after digit restarts"), "clipboard", prefs::get_bool(t, "clipboard", true));
+    let kept = prefs::get_bool(t, "clipboard_keep", false);
+    let (row, end) = ui::row(Some("save"), "Keep after restart", "Saves copies on this computer, unencrypted. Only your user can read them");
+    let sw = ui::Switch::new();
+    sw.set_valign(gtk::Align::Center);
+    let sure = Rc::new(Cell::new(false));
+    let weak = sw.downgrade();
+    ui::bind_switch(&sw, kept, move |on| {
+        if on || sure.replace(false) { return save("clipboard_keep", toml::Value::Boolean(on)); }
+        let Some(sw) = weak.upgrade() else { return false };
+        let sure = sure.clone();
+        ui::ask(ui::root(&sw).as_ref(), "Delete saved copies?", "The saved clipboard history is deleted. The newest copies stay until digit restarts.", "Cancel", "Delete", "danger", {
+            let sw = sw.clone();
+            move || {
+                sure.set(true);
+                sw.set_active(false);
+            }
+        });
+        false
+    });
+    end.append(&sw);
+    clip.append(&row);
+    // What's saved can still be deleted while the history itself is off.
+    if let Some(on) = find_switch(history.upcast_ref()) {
+        let (from, to, row) = (on.downgrade(), sw.downgrade(), row.downgrade());
+        let update = move || {
+            if let (Some(from), Some(to), Some(row)) = (from.upgrade(), to.upgrade(), row.upgrade()) { row.set_sensitive(from.is_active() || to.is_active()); }
+        };
+        update();
+        let again = update.clone();
+        on.connect_active_notify(move |_| update());
+        sw.connect_active_notify(move |_| again());
+    }
+    if !glib::user_cache_dir().join("cliphist/db").exists() { return; }
+    let (import, end) = ui::row(Some("history"), "Import from cliphist", "Adds the copies your earlier clipboard manager kept. Its own history stays as it is");
+    let button = gtk::Button::with_label("Import");
+    button.add_css_class("pill");
+    button.set_valign(gtk::Align::Center);
+    button.connect_clicked(|_| {
+        let argv = ["digitctl", "key", "clipboard-import"].map(std::ffi::OsStr::new);
+        if gio::Subprocess::newv(&argv, gio::SubprocessFlags::STDOUT_SILENCE | gio::SubprocessFlags::STDERR_SILENCE).is_err() { ui::fail("digit isn't running"); }
+    });
+    end.append(&button);
+    clip.append(&import);
+    when_on(&history, &import);
+    import.set_visible(kept);
+    let import = import.downgrade();
+    sw.connect_active_notify(move |sw| if let Some(i) = import.upgrade() { i.set_visible(sw.is_active()) });
 }
 
 fn screenshots(body: &gtk::Box, t: &toml::Table) {
