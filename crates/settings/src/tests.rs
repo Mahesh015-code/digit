@@ -33,21 +33,45 @@ fn settings_controls_and_dialogs() {
         std::fs::create_dir_all(&bin).unwrap();
         std::fs::write(bin.join("digit"), "#!/bin/sh\nexit 1\n").unwrap();
         std::fs::set_permissions(bin.join("digit"), std::fs::Permissions::from_mode(0o755)).unwrap();
-        let status = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "tests::settings_controls_and_dialogs", "--nocapture"])
+        let mut cmd = std::process::Command::new(std::env::current_exe().unwrap());
+        cmd.args(["--exact", "tests::settings_controls_and_dialogs", "--nocapture"])
             .env("DIGIT_SETTINGS_UI_TEST", "1")
+            .env_remove("DIGIT_SESSION")
+            .env_remove("DESKTOP_SESSION")
+            .env_remove("XDG_SESSION_DESKTOP")
+            .env_remove("NIRI_CONFIG")
+            .env_remove("HYPRLAND_INSTANCE_SIGNATURE")
+            .env("NIRI_SOCKET", dir.join("unused-socket"))
             .env("XDG_CONFIG_HOME", dir.join("config"))
             .env("XDG_STATE_HOME", dir.join("state"))
             .env("XDG_CACHE_HOME", dir.join("cache"))
-            .env("PATH", format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default()))
-            .status().unwrap();
+            .env("PATH", format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default()));
+        let foreign = cmd.status().unwrap();
+        let own = cmd.env("DIGIT_SESSION", "niri").status().unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
-        assert!(status.success());
+        assert!(foreign.success() && own.success());
         return;
     }
     if let Err(e) = gtk::init() {
         eprintln!("Skipping GTK checks without a display: {e}");
         return;
+    }
+    // A foreign session gets one hover warning, never a page that blocks edits.
+    let window = gtk::ApplicationWindow::default();
+    let controls = crate::header(&window);
+    let warning = controls.first_child().unwrap();
+    if std::env::var_os("DIGIT_SESSION").is_some() {
+        assert!(warning.has_css_class("ctl"));
+        assert!(!widgets(&controls).iter().any(|w| w.has_css_class("session-warning")));
+        window.destroy();
+        return;
+    }
+    assert!(warning.has_css_class("session-warning"));
+    assert!(warning.tooltip_text().unwrap().contains("niri with Digit"));
+    assert!(warning.next_sibling().unwrap().has_css_class("ctl"));
+    window.destroy();
+    for (page, control) in [(crate::compositor::build(), "Border width"), (crate::keyboard::build(), "Typing"), (crate::rules::build(), "New rule")] {
+        assert!(widgets(&page).iter().filter_map(|w| w.downcast_ref::<gtk::Label>()).any(|l| l.text() == control), "{control}");
     }
     // A custom scale is only staged after accepting the preview.
     for accept in [false, true] {
@@ -245,7 +269,7 @@ fn settings_controls_and_dialogs() {
     }
     // Accent swatches wrap as a group and never stretch into pills.
     let css = gtk::CssProvider::new();
-    css.load_from_string(&kit::style::css());
+    css.load_from_string(&crate::style::css());
     let display = gtk::gdk::Display::default().unwrap();
     gtk::style_context_add_provider_for_display(&display, &css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
     let colors = ui::card();

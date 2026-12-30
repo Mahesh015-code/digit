@@ -5,6 +5,11 @@ use std::process::Command;
 // GLib caches XDG paths. Each case runs in its own process, with the environment set
 // before any GLib calls; other tests can run in parallel without environment mutation.
 fn isolated(name: &str, session: Option<&str>, check: impl FnOnce(&Path)) {
+    let kind = if session == Some("hyprland") { Kind::Hyprland } else { Kind::Niri };
+    isolated_on(name, kind, session, check)
+}
+
+fn isolated_on(name: &str, kind: Kind, session: Option<&str>, check: impl FnOnce(&Path)) {
     if std::env::var("DIGIT_SESSION_TEST").as_deref() == Ok(name) {
         check(&gtk::glib::user_config_dir());
         return;
@@ -16,13 +21,21 @@ fn isolated(name: &str, session: Option<&str>, check: impl FnOnce(&Path)) {
         .env("DIGIT_SESSION_TEST", name)
         .env("XDG_CONFIG_HOME", &root)
         .env("XDG_CACHE_HOME", root.join("cache"))
+        .env("XDG_RUNTIME_DIR", &root)
+        .env("PATH", format!("{}:{}", root.join("bin").display(), std::env::var("PATH").unwrap_or_default()))
         .env("GSETTINGS_BACKEND", "memory")
         .env_remove("DBUS_SESSION_BUS_ADDRESS")
         .env("NIRI_SOCKET", root.join("unused-socket"))
         .env_remove("HYPRLAND_INSTANCE_SIGNATURE")
         .env_remove("DIGIT_SESSION")
+        .env_remove("DESKTOP_SESSION")
+        .env_remove("XDG_SESSION_DESKTOP")
+        .env_remove("NIRI_CONFIG")
         .env_remove("DISPLAY")
         .env_remove("WAYLAND_DISPLAY");
+    if kind == Kind::Hyprland {
+        cmd.env_remove("NIRI_SOCKET").env("HYPRLAND_INSTANCE_SIGNATURE", "unused-socket");
+    }
     if let Some(session) = session {
         cmd.env("DIGIT_SESSION", session);
     }
@@ -273,5 +286,77 @@ fn invalid_preferences_without_backup_keep_the_session_and_displays() {
             let base = root.join(format!("digit/{wm}/digit/digit-base.{ext}"));
             assert!(fs::read_to_string(base).unwrap().contains("qt6ct"));
         }
+    });
+}
+
+fn fake_command(root: &Path, name: &str, body: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    let bin = root.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let path = bin.join(name);
+    std::fs::write(&path, format!("#!/bin/sh\nset -eu\n{body}\n")).unwrap();
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700)).unwrap();
+}
+
+#[test]
+fn foreign_hyprland_applies_only_the_changed_options() {
+    isolated_on("foreign_hyprland_applies_only_the_changed_options", Kind::Hyprland, None, |root| {
+        fake_command(root, "hyprctl", r#"
+            test "$1" = eval
+            printf '%s' "$2" > "$XDG_RUNTIME_DIR/live.lua"
+            echo ok"#);
+        crate::prefs::set("hypr_gaps_in", 9.into()).unwrap();
+        crate::prefs::set("hypr_kb_layout", "tr".into()).unwrap();
+        apply_edit(&["hypr_gaps_in".into()]).unwrap();
+        let lua = std::fs::read_to_string(root.join("live.lua")).unwrap();
+        assert!(lua.contains("gaps_in = 9"));
+        assert!(!lua.contains("kb_layout") && !lua.contains("hl.bind") && !lua.contains("animations"));
+        assert!(!root.join("hypr").exists() && !root.join("digit/hyprland").exists());
+        let before = shortcuts();
+        crate::keybinds::set_custom(&[("SUPER + F10".into(), "echo test".into(), "My command".into())]).unwrap();
+        apply_shortcuts(&before).unwrap();
+        let lua = std::fs::read_to_string(root.join("live.lua")).unwrap();
+        assert!(lua.contains("SUPER + F10") && !lua.contains("SUPER + Return"));
+        let mock = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skills/digit-engineering/scripts/hl-mock.lua");
+        if mock.exists() && let Ok(out) = Command::new("lua").arg(mock).arg(root.join("live.lua")).output() {
+            assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+            assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "SUPER + F10");
+        }
+        fake_command(root, "hyprctl", "echo 'error: failed to apply'");
+        assert!(apply_edit(&["hypr_gaps_in".into()]).is_err());
+    });
+}
+
+#[test]
+fn foreign_niri_layers_edits_over_a_read_only_personal_config() {
+    isolated("foreign_niri_layers_edits_over_a_read_only_personal_config", None, |root| {
+        use std::fs;
+        fs::create_dir(root.join("niri")).unwrap();
+        let personal = root.join("niri/config.kdl");
+        let original = "layout { gaps 1; }\ninput { keyboard { repeat-rate 20; }; }\n";
+        fs::write(&personal, original).unwrap();
+        fake_command(root, "niri", r#"
+            if [ "$1" = validate ]; then
+                PATH="${PATH#*:}"
+                if command -v niri >/dev/null; then exec niri "$@"; fi
+                exit 0
+            fi
+            test "$1 $2 $3 $4" = 'msg action load-config-file --path'
+            cp "$5" "$XDG_RUNTIME_DIR/live.kdl""#);
+        crate::prefs::set("hypr_gaps_in", 7.into()).unwrap();
+        crate::prefs::set("hypr_repeat_rate", 40.into()).unwrap();
+        apply_edit(&["hypr_gaps_in".into()]).unwrap();
+        let live = root.join("live.kdl");
+        let kdl = fs::read_to_string(&live).unwrap();
+        assert!(kdl.contains("gaps 14") && !kdl.contains("repeat-rate"));
+        apply_edit(&["hypr_repeat_rate".into()]).unwrap();
+        let kdl = fs::read_to_string(&live).unwrap();
+        assert!(kdl.contains("gaps 14") && kdl.contains("repeat-rate 40"));
+        assert!(kdl.contains(&format!("include \"{}\"", personal.display())));
+        assert!(!kdl.contains("binds {") && !kdl.contains("spawn-at-startup"));
+        assert_eq!(fs::read_to_string(personal).unwrap(), original);
+        fake_command(root, "niri", "exit 1");
+        assert!(apply_edit(&["hypr_border".into()]).is_err());
+        assert_eq!(fs::read_to_string(root.join("digit/unused-socket/settings.kdl")).unwrap(), kdl);
     });
 }

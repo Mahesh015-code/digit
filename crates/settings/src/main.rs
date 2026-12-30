@@ -271,6 +271,17 @@ fn header(window: &gtk::ApplicationWindow) -> gtk::Widget {
     });
     let w = window.clone();
     close.connect_clicked(move |_| w.close());
+    if !kit::setup::installed() {
+        let warning = gtk::Label::new(Some("!"));
+        warning.add_css_class("session-warning");
+        warning.set_valign(gtk::Align::Center);
+        warning.set_margin_end(6);
+        let session = kit::setup::kind().map_or("a Digit session".to_string(), |kind| format!("“{} with Digit”", kind.name()));
+        let message = format!("Digit is running outside its own session.\nChoose {session} at login to keep compositor changes.");
+        warning.set_tooltip_text(Some(&message));
+        warning.update_property(&[gtk::accessible::Property::Label(&message)]);
+        bar.append(&warning);
+    }
     // An overlay can't be minimized or maximized; it only closes.
     if !gtk4_layer_shell::LayerShell::is_layer_window(window) {
         bar.append(&min);

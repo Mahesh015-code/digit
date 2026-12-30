@@ -17,9 +17,6 @@ pub fn build() -> gtk::Widget {
         return scroll.upcast();
     };
     let niri = kind == kit::setup::Kind::Niri;
-    if !kit::setup::installed() {
-        return scroll.upcast();
-    }
     let t = prefs::read();
     let s = |k: &str, d: &str| prefs::get_str(&t, k, d);
     let f = |k: &str, d: f64| prefs::get_f64(&t, k, d);
@@ -156,10 +153,6 @@ pub fn mouse_page() -> gtk::Widget {
         body.append(&card);
         return scroll.upcast();
     };
-    if !kit::setup::installed() {
-        crate::desktop::session_notice(&body, kind);
-        return scroll.upcast();
-    }
     let niri = kind == kit::setup::Kind::Niri;
     let t = prefs::read();
     let s = |k: &str, d: &str| prefs::get_str(&t, k, d);

@@ -125,6 +125,12 @@ touched, and your normal Hyprland or niri session keeps working as before. Your 
 lines go in `user.lua` or `user.kdl` in that folder: they load last and Digit never
 overwrites them.
 
+If you start Digit inside a regular Hyprland or niri session, Settings shows a
+yellow exclamation mark beside the window buttons. Hover over it for details.
+Settings saves your choices in Digit and applies supported changes to the running
+compositor. A config reload or logout can reset temporary changes. Choose the
+Digit session at login to load your saved settings automatically.
+
 ## Uninstalling
 
 **AUR:** `sudo pacman -R digit-git`

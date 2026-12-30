@@ -15,7 +15,7 @@ type Open = Rc<RefCell<Vec<bool>>>;
 
 pub fn build() -> gtk::Widget {
     let (scroll, body) = ui::page("Window rules", "A rule matches an app, and optionally words in the window's title.");
-    if kit::setup::kind().is_none() || !kit::setup::installed() {
+    if kit::setup::kind().is_none() {
         let card = ui::card();
         let (row, _) = ui::row(Some("warning"), "digit can't change this compositor's rules", "Window rules are written to Hyprland's or niri's config. Add them in your compositor's own config instead");
         card.append(&row);

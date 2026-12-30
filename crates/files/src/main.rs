@@ -1902,7 +1902,7 @@ fn search_files(app: &gtk::Application, query: &str, home: bool) {
 /// in Files. It takes that over from the shell, which answers it while Files is closed and gets
 /// it back when Files quits; elsewhere the file manager there answers.
 fn serve(app: &gtk::Application) {
-    if std::env::var_os("DIGIT_SESSION").is_none() || kit::app::folders_elsewhere().is_some() {
+    if !kit::setup::installed() || kit::app::folders_elsewhere().is_some() {
         return;
     }
     let app = app.clone();

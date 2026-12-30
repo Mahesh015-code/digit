@@ -2,6 +2,10 @@
 //! `hyprconf`, niri through `niriconf`. Settings and the shell talk to this.
 
 mod generation;
+mod live;
+pub use live::{apply_edit, apply_shortcuts, manages_niri_windows};
+pub(crate) use live::Selection;
+pub(crate) mod session;
 pub(crate) use generation::generate;
 
 use crate::hyprconf;
@@ -72,7 +76,7 @@ pub fn apply() -> Result<(), String> {
         Some(Kind::Niri) => niriconf::sync().map(|_| ()),
         None => Ok(()),
     };
-    if result.is_ok() { crate::cursors::apply_live(); }
+    if result.is_ok() && installed() { crate::cursors::apply_live(); }
     result
 }
 

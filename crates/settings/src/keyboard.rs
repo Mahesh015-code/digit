@@ -6,15 +6,11 @@ use std::rc::Rc;
 
 pub fn build() -> gtk::Widget {
     let (scroll, body) = ui::page("Keyboard", "Click a shortcut to record new keys, use the scroll wheel or turn it off.");
-    let Some(kind) = kit::setup::kind() else {
+    if kit::setup::kind().is_none() {
         let card = ui::card();
         let (row, _) = ui::row(Some("warning"), "digit can't set shortcuts on this compositor", "digit manages its shortcuts on Hyprland and niri. Bind digit's commands, such as \"digitctl key launcher\", in your compositor's own config");
         card.append(&row);
         body.append(&card);
-        return scroll.upcast();
-    };
-    if !kit::setup::installed() {
-        crate::desktop::session_notice(&body, kind);
         return scroll.upcast();
     }
     crate::compositor::typing(&body);
@@ -112,7 +108,7 @@ fn default_row(b: &Bind, across: bool) -> gtk::Box {
     {
         let (id, keys, warn) = (b.id.clone(), keys.downgrade(), warn.clone());
         reset.connect_clicked(move |r| {
-            if save(keybinds::reset(&id)) && let (Some(keys), Some(warn)) = (keys.upgrade(), warn.upgrade()) {
+            if save(|| keybinds::reset(&id)) && let (Some(keys), Some(warn)) = (keys.upgrade(), warn.upgrade()) {
                 fill_keys(&keys, r, &warn, &id);
             }
         });
@@ -182,7 +178,7 @@ fn fill_keys(holder: &gtk::Box, reset: &gtk::Button, warn: &gtk::Label, id: &str
                 }
                 if at < next.len() { next[at] = picked } else { next.push(picked) }
             }
-            if save(keybinds::set_keys(&id, &next.join(keybinds::SEP))) {
+            if save(|| keybinds::set_keys(&id, &next.join(keybinds::SEP))) {
                 refresh();
             }
         })
@@ -261,7 +257,7 @@ fn save_spaces(next: &keybinds::Spaces) -> bool {
         ui::fail(&why);
         return false;
     }
-    save(keybinds::set_spaces(next))
+    save(|| keybinds::set_spaces(next))
 }
 
 /// A dropdown of [`MODIFIERS`] (and `current`, if it is none of them) for one way of reaching
@@ -347,7 +343,7 @@ fn custom_card() -> gtk::Box {
 /// Saves the list of your own shortcuts and redraws them once the click that changed them is
 /// over (its button is among the ones redrawn).
 fn keep_custom(holder: &glib::WeakRef<gtk::Box>, list: &[(String, String, String)]) {
-    if !save(keybinds::set_custom(list)) {
+    if !save(|| keybinds::set_custom(list)) {
         return;
     }
     let holder = holder.clone();
@@ -435,8 +431,9 @@ fn fill_custom(holder: &gtk::Box) {
 }
 
 /// Saves a change and regenerates digit's compositor files, without redrawing the page.
-fn save(r: Result<(), String>) -> bool {
-    match r.and_then(|_| kit::setup::apply()) {
+fn save(write: impl FnOnce() -> Result<(), String>) -> bool {
+    let previous = kit::setup::shortcuts();
+    match write().and_then(|_| kit::setup::apply_shortcuts(&previous)) {
         Ok(()) => true,
         Err(e) => {
             ui::fail(&e);

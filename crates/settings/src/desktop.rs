@@ -10,9 +10,9 @@ pub(crate) fn save(key: &str, value: toml::Value) -> bool {
 }
 
 /// Regenerates digit's part of the compositor config in the background.
-fn apply_compositor() {
-    glib::spawn_future_local(async {
-        match gio::spawn_blocking(kit::setup::apply).await {
+fn apply_compositor(keys: Vec<String>) {
+    glib::spawn_future_local(async move {
+        match gio::spawn_blocking(move || kit::setup::apply_edit(&keys)).await {
             Ok(Ok(())) => {},
             Ok(Err(e)) => ui::fail(&format!("Saved, but could not apply to the compositor: {e}")),
             Err(_) => ui::fail("Saved, but could not apply to the compositor"),
@@ -43,7 +43,7 @@ pub(crate) fn save_many(values: &[(&str, toml::Value)]) -> bool {
     // Compositor settings (and the accent, which colors niri's window border) go straight into
     // digit's part of the compositor config.
     if values.iter().any(|(key, _)| key.starts_with("hypr_") || key.starts_with("niri_") || matches!(*key, "spaces_always" | "window_rules" | "ui_accent" | "border_color" | "reduce_motion" | "reduced_effects" | "compositor_motion" | "terminal" | "theme_qt" | "nvidia_env" | "cursor_theme" | "cursor_size" | "hdr_fullscreen")) {
-        apply_compositor();
+        apply_compositor(values.iter().map(|(key, _)| key.to_string()).collect());
     }
     if values.iter().any(|(key, _)| matches!(*key, "button_maximize" | "button_close")) {
         glib::spawn_future_local(async {
@@ -652,11 +652,6 @@ fn free_windows() -> bool {
 }
 
 fn set_windows(free: bool) -> bool {
-    // digit's niri rules include this file, so writing it is enough.
-    if !kit::niriconf::installed() {
-        ui::fail("Log in to niri with Digit to change these");
-        return false;
-    }
     let file = niri_dir().join("digit-windows.kdl");
     let body = if free {
         "window-rule {\n    open-floating true\n}\n\nbinds {\n    Super+Up repeat=false { spawn \"digitctl\" \"key\" \"snap-max\"; }\n    Super+M repeat=false { spawn \"digitctl\" \"key\" \"snap-max\"; }\n    Super+Down repeat=false { spawn \"digitctl\" \"key\" \"snap-restore\"; }\n    Super+Left repeat=false { spawn \"digitctl\" \"key\" \"snap-left\"; }\n    Super+Right repeat=false { spawn \"digitctl\" \"key\" \"snap-right\"; }\n}\n"
@@ -668,6 +663,13 @@ fn set_windows(free: bool) -> bool {
         return false;
     }
     glib::spawn_future_local(async move {
+        if !kit::niriconf::installed() {
+            let result = gio::spawn_blocking(|| kit::setup::apply_edit(&["window_mode".into()])).await;
+            if !matches!(result, Ok(Ok(()))) {
+                ui::fail("Window mode saved, but niri couldn't apply it");
+                return;
+            }
+        }
         glib::timeout_future(Duration::from_millis(400)).await;
         if gio::spawn_blocking(move || crate::niri::retile(free)).await.is_ok() {
             ui::done(if free { "Windows now float freely" } else { "Windows are tiled in columns again" });
@@ -1186,13 +1188,6 @@ fn dock_icons(style: &'static str, apps: &[(String, gio::Icon)]) -> gtk::Widget 
     row.upcast()
 }
 
-pub fn session_notice(body: &gtk::Box, kind: kit::setup::Kind) {
-    let card = ui::card();
-    let (row, _) = ui::row(Some("info"), &format!("Log in to {} with Digit to change these", kind.name()), "Choose the session on your login screen");
-    card.append(&row);
-    body.append(&card);
-}
-
 fn window_buttons(body: &gtk::Box, t: &toml::Table) {
     let win = section(body, "Window buttons");
     toggle(&win, "remove", "Minimize button", "In Digit's own apps", "button_minimize", prefs::get_bool(t, "button_minimize", false));
@@ -1202,18 +1197,18 @@ fn window_buttons(body: &gtk::Box, t: &toml::Table) {
 
 pub fn session(body: &gtk::Box, _: &toml::Table) {
     let Some(kind) = kit::setup::kind() else { return };
-    if !kit::setup::installed() {
-        session_notice(body, kind);
-        return;
-    }
+    let own = kit::setup::installed();
+    if !own && kind != kit::setup::Kind::Niri { return; }
     let win = section(body, "Session");
-    let user = match kind {
-        kit::setup::Kind::Hyprland => "~/.config/digit/hyprland/user.lua",
-        kit::setup::Kind::Niri => "~/.config/digit/niri/user.kdl",
-    };
-    let (row, _) = ui::row(Some("tune"), &format!("{} with Digit", kind.name()), &format!("Your additions in {user} load last"));
-    win.append(&row);
-    if kit::setup::kind() == Some(kit::setup::Kind::Niri) {
+    if own {
+        let user = match kind {
+            kit::setup::Kind::Hyprland => "~/.config/digit/hyprland/user.lua",
+            kit::setup::Kind::Niri => "~/.config/digit/niri/user.kdl",
+        };
+        let (row, _) = ui::row(Some("tune"), &format!("{} with Digit", kind.name()), &format!("Your additions in {user} load last"));
+        win.append(&row);
+    }
+    if kind == kit::setup::Kind::Niri {
         let (row, end) = ui::row(Some("select_window"), "Window placement", "Free: windows float side by side");
         let modes = ["Tiling columns", "Free placement"];
         let pick = kit::ui::dropdown(&modes, 0);
