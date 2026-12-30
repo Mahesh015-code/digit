@@ -1,6 +1,6 @@
 name: Installation or login problem
 description: Get help with packaging, building, updates or starting a Digit session.
-labels: [bug]
+labels: [bug, install]
 body:
   - type: markdown
     attributes:

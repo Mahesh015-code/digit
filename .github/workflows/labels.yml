@@ -1,0 +1,33 @@
+name: Issue labels
+
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  issues: write
+
+jobs:
+  area:
+    if: contains(github.event.issue.body, '### Affected area')
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Label the affected area
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.issue.number }}
+          BODY: ${{ github.event.issue.body }}
+        run: |
+          area=$(printf '%s\n' "$BODY" | tr -d '\r' | awk '/^### /{on = ($0 ~ /^### Affected area/); next} on && NF {print; exit}' | sed 's/[[:space:]]*$//')
+          case "$area" in
+            "Shell or desktop") labels="shell" ;;
+            "Settings") labels="settings" ;;
+            "Files") labels="files" ;;
+            "Store") labels="store" ;;
+            "Screenshots or recording") labels="screenshots,recording" ;;
+            "Lock screen") labels="lock screen" ;;
+            *) exit 0 ;;
+          esac
+          gh issue edit "$NUMBER" --add-label "$labels"
