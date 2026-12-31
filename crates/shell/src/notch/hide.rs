@@ -194,7 +194,7 @@ impl View {
     pub(super) fn look(&self, now: i64) -> crate::strip::Look {
         crate::strip::Look {
             widen: self.widen.value(now).clamp(0.0, 1.0),
-            slab: self.w.value(now),
+            slab: self.width(now),
             radius: self.r.value(now),
             lift: self.lift(now),
             menu: self.menu.value(now).clamp(0.0, 1.0),

@@ -53,6 +53,7 @@ fn row_words(title: &str) -> &'static str {
         "Smooth caret" => "cursor spotlight typing blink",
         "Widget animations" => "clock digits roll rings",
         "Unlock animation" => "lock screen wallpaper clock",
+        "Bounce" => "spring overshoot elastic island notch",
         "Reduce motion" => "animations off",
         "Compositor animations" => "opening closing switching",
         "Dock movement" | "App grid pages" | "Notification list" | "Screenshot selection" => "animation glide motion",

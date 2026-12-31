@@ -55,6 +55,11 @@ const DEVICE: f64 = 64.0;
 const ROLL: i64 = 260_000;
 /// Space between the workspace pill and the island's sides when the pill widens it.
 const PILL_MARGIN: f64 = 14.0;
+/// How much wider and deeper the closed island gets under the pointer, at once: it shows that it
+/// noticed, before it opens.
+const SWELL: (f64, f64) = (14.0, 4.0);
+/// How far the island may get smaller than its header on its way back from being open.
+const DIP: f64 = 5.0;
 const MORPH_MS: i64 = 680;
 const MORPH: motion::Curve = motion::GENTLE;
 const ORANGE: Rgb = Rgb::new(1.0, 0.62, 0.04);
@@ -1037,8 +1042,7 @@ impl Notch {
             v.widen.go(if wide { 1.0 } else { 0.0 }, now, MORPH_MS, MORPH);
             v.float.go(if floating { 1.0 } else { 0.0 }, now, MORPH_MS, MORPH);
             let head = v.target(now);
-            let (w, depth, r) = v.geometry(&head, now);
-            let r = v.rounded(r, depth);
+            let (w, _, r) = v.outline(&head, now);
             v.w.go(w, now, MORPH_MS, MORPH);
             v.r.go(r, now, MORPH_MS, MORPH);
             if let Some(st) = &v.strip {
@@ -1191,6 +1195,48 @@ impl Notch {
         self.kick();
     }
 
+}
+
+/// The island's shape, from hanging off the screen's edge to floating below it. The lock screen
+/// draws its own with it, for the two to look the same.
+pub(crate) enum Shape {
+    Parts(shape::Parts),
+    Path(gsk::Path),
+}
+
+impl Shape {
+    /// `at` with its middle at `cx`. Not `solid`, a shape that hangs is made in one piece, for its
+    /// parts not to show through where they meet.
+    pub(crate) fn of(cx: f64, at: &crate::intro::Rest, solid: bool) -> Option<Self> {
+        let fillet = 6.0 * (1.0 - at.float);
+        let parts = if solid || at.float > 0.001 { shape::island_parts(cx, at.top, at.width, at.depth, at.radius, fillet, at.radius * at.float) } else { None };
+        parts.map(Self::Parts).or_else(|| shape::docked(cx, at.top, at.width, at.depth, at.radius, fillet).map(Self::Path))
+    }
+
+    pub(crate) fn fill(&self, s: &gtk::Snapshot, color: Rgb) {
+        match self {
+            Self::Parts(p) => draw::slab(s, p, color),
+            Self::Path(p) => s.append_fill(p, gsk::FillRule::Winding, &color.rgba()),
+        }
+    }
+
+    /// Keeps what's drawn until the next `pop` inside it.
+    pub(crate) fn clip(&self, s: &gtk::Snapshot) {
+        match self {
+            Self::Parts((body, _)) => s.push_rounded_clip(body),
+            Self::Path(p) => s.push_fill(p, gsk::FillRule::Winding),
+        }
+    }
+}
+
+/// The corners of a closed island.
+fn closed_r(app: &App) -> f64 {
+    if app.floating() { (app.header() / 2.0).floor() } else { 14.0 }
+}
+
+/// See [`View::sink`]: half of `depth` while it's small, then less and less.
+fn sink(depth: f64) -> f64 {
+    if depth <= SWELL.1 { depth / 2.0 } else { SWELL.1 / 2.0 * (1.0 - (depth - SWELL.1) / 40.0).max(0.0) }
 }
 
 const POINT: Face = Face::Text(560);
@@ -1529,6 +1575,29 @@ impl View {
         }
     }
 
+    /// The size and corners the island goes to for `head`: its `geometry`, rounded as chosen, and
+    /// a little larger under the pointer while it's closed.
+    fn outline(&self, head: &Head, now: i64) -> (f64, f64, f64) {
+        let (w, depth, r) = self.geometry(head, now);
+        let r = self.rounded(r, depth);
+        // Nothing of a bar as wide as the screen gets wider.
+        if self.hovered && matches!(head, Head::Idle(_) | Head::Call) && !self.app.wide() && !motion::reduced() {
+            (w + SWELL.0, depth + SWELL.1, r + SWELL.1 / 2.0)
+        } else {
+            (w, depth, r)
+        }
+    }
+
+    /// How wide the island is, whatever a spring makes of it: never narrower than what's in it.
+    fn width(&self, now: i64) -> f64 {
+        self.w.value(now).max(self.w.target().min(self.clock_width() + 20.0))
+    }
+
+    /// How deep the island goes below its header.
+    fn sunk(&self, now: i64) -> f64 {
+        self.depth.value(now).max(-DIP)
+    }
+
     fn retarget(&mut self) -> bool {
         let now = App::now();
         let timed = self.app.media.borrow().timing == Timing::Timed;
@@ -1572,22 +1641,23 @@ impl View {
         let want = self.target(now);
         self.rise(&want);
         let was_peek = matches!(self.want, Head::Peek(_));
-        let (w, depth, r) = self.geometry(&want, now);
-        let r = self.rounded(r, depth);
-        let (ms, curve) = if self.open {
-            (500, motion::DEFAULT_SPATIAL)
-        } else if depth > 0.0 || self.depth.target() > 0.0 && matches!(want, Head::Peek(_)) {
-            (440, motion::DEFAULT_SPATIAL)
+        let (w, depth, r) = self.outline(&want, now);
+        let deep = depth.max(self.depth.value(now)) > SWELL.1 + 1.0;
+        let (ms, curve) = if self.open || deep {
+            (motion::MORPH_MS, motion::morph())
         } else if matches!(want, Head::Peek(_)) {
-            (350, motion::FAST_SPATIAL)
+            (350, motion::springy(motion::FAST_SPATIAL))
+        } else if (w - self.w.value(now)).abs() > 2.0 * SWELL.0 {
+            (motion::MORPH_MS, motion::morph())
         } else {
-            (450, motion::RETURN_SPATIAL)
+            (motion::BOUNCE_MS, motion::bounce())
         };
         self.w.go(w, now, ms, curve);
         self.depth.go(depth, now, ms, curve);
         self.r.go(r, now, ms, curve);
         if self.open && self.sheet.target() < 1.0 {
-            self.sheet.after(1.0, now, ms * 11 / 20, 220, motion::STANDARD);
+            // It's all there from the start, and the shape opens onto it.
+            self.sheet.after(1.0, now, 50, 140, motion::STANDARD);
         } else if !self.open {
             self.sheet.go(0.0, now, 90, motion::FAST_EFFECTS);
         }
@@ -1639,7 +1709,7 @@ impl View {
         if self.fade.target() == 0.0 && self.fade.settled(now) {
             self.head = self.want.clone();
             let shape_left = self.w.left_ms(now).max(self.depth.left_ms(now));
-            self.fade.after(1.0, now, shape_left * 2 / 5, 200, motion::STANDARD);
+            self.fade.after(1.0, now, shape_left / 6, 200, motion::STANDARD);
         }
         if self.above {
             let slides = self.over_slides();
@@ -1691,8 +1761,8 @@ impl View {
         let pill = self.pill.step(now);
         if showing != self.pill.showing() && !self.open {
             // The pill folded away: the island goes back to the clock's width.
-            let (w, _, _) = self.geometry(&self.want.clone(), now);
-            self.w.go(w, now, 450, motion::RETURN_SPATIAL);
+            let (w, _, _) = self.outline(&self.want.clone(), now);
+            self.w.go(w, now, motion::MORPH_MS, motion::morph());
             let view = self.canvas.imp().view.borrow().clone();
             glib::idle_add_local_once(move || {
                 if let Some(v) = view.upgrade() {
@@ -1718,7 +1788,7 @@ impl View {
             let mid = self.header() / 2.0;
             let x = (r1 - crate::bars::W as f64).round() as i32;
             // At the screen's edge it can go no further up, so it's gone by then.
-            let y = (mid + self.body_lift(now) - crate::bars::H as f64 / 2.0 - shift).round().max(0.0) as i32;
+            let y = (mid + self.body_lift(now) + self.sink(now) - crate::bars::H as f64 / 2.0 - shift).round().max(0.0) as i32;
             if self.bars.margin_start() != x {
                 self.bars.set_margin_start(x);
             }
@@ -1839,7 +1909,13 @@ impl View {
         // Peeks (notifications and the like) are laid out in their own height; only the open
         // sheet gets the island's extra top padding.
         let open = if matches!(self.head, Head::Open) || self.open { (self.depth.value(now).max(0.0) / OPEN_DEPTH).clamp(0.0, 1.0) } else { 0.0 };
-        self.body_lift(now) + ISLAND_PAD * self.float.value(now).clamp(0.0, 1.0) * open
+        self.body_lift(now) + self.sink(now) + ISLAND_PAD * self.float.value(now).clamp(0.0, 1.0) * open
+    }
+
+    /// What keeps the content in the middle of a closed island that is a little deeper or less
+    /// deep than its header. Opening, it's back at the top soon.
+    fn sink(&self, now: i64) -> f64 {
+        sink(self.sunk(now))
     }
 
     fn body_lift(&self, now: i64) -> f64 {
@@ -1857,7 +1933,7 @@ impl View {
     }
 
     fn idle_r(&self) -> f64 {
-        if self.app.floating() { (self.header() / 2.0).floor() } else { 14.0 }
+        closed_r(&self.app)
     }
 
     fn update_region(&mut self, now: i64) {
@@ -1953,11 +2029,11 @@ impl View {
             self.effect = blur.attach(&surface);
         }
         let Some((effect, _)) = self.effect.as_ref() else { return };
-        let depth = self.header() + self.depth.value(now).max(0.0);
+        let depth = self.header() + self.sunk(now);
         let f = self.float.value(now).clamp(0.0, 1.0);
         let off = self.off();
         let mut rects = if self.frosted() {
-            shape::rows(CX, self.body_lift(now) - self.notch_shift(now).round(), self.w.value(now), depth, self.r.value(now), 6.0 * (1.0 - f), 0.0).into_iter().map(|(x, y, w, h)| (x + off, y, w, h)).collect()
+            shape::rows(CX, self.body_lift(now) - self.notch_shift(now).round(), self.width(now), depth, self.r.value(now), 6.0 * (1.0 - f), 0.0).into_iter().map(|(x, y, w, h)| (x + off, y, w, h)).collect()
         } else {
             Vec::new()
         };
@@ -2000,36 +2076,20 @@ impl View {
         }
         let pal = self.pal.get();
         let header = self.header();
-        let width = self.w.value(now);
+        let width = self.width(now);
         let sheet = self.depth.value(now).max(0.0);
         let lift = self.body_lift(now);
         let f = self.float.value(now).clamp(0.0, 1.0);
         let wide = self.widen.value(now).clamp(0.0, 1.0);
         let (top, depth) = match self.app.dock() {
             Dock::Bar => (header, sheet),
-            Dock::Screen => (lift, header + sheet),
+            Dock::Screen => (lift, header + self.sunk(now)),
         };
         let radius = self.r.value(now);
-        let fillet = 6.0 * (1.0 - f);
-        let parts = if pal.body.a >= 1.0 || f > 0.001 { shape::island_parts(CX, top, width, depth, radius, fillet, radius * f) } else { None };
-        let path = if parts.is_none() { shape::docked(CX, top, width, depth, radius, fillet) } else { None };
-
-        let clip_to = |s: &gtk::Snapshot| match (&parts, &path) {
-            (Some((rr, _)), _) => {
-                s.push_rounded_clip(rr);
-                true
-            }
-            (None, Some(p)) => {
-                s.push_fill(p, gsk::FillRule::Winding);
-                true
-            }
-            _ => false,
-        };
-        if let Some(p) = &parts {
-            draw::slab(s, p, pal.body);
-        }
-        if let Some(p) = &path {
-            s.append_fill(p, gsk::FillRule::Winding, &pal.body.rgba());
+        let shape = Shape::of(CX, &crate::intro::Rest { top, width, depth, radius, float: f }, pal.body.a >= 1.0);
+        let clip_to = |s: &gtk::Snapshot| shape.as_ref().inspect(|shape| shape.clip(s)).is_some();
+        if let Some(shape) = &shape {
+            shape.fill(s, pal.body);
         }
         if wide > 0.01 && sheet > 1.0 && self.app.dock() == Dock::Screen {
             if let Some((_, Some(coves))) = shape::docked_parts(CX, header, width, sheet, radius, 6.0 * wide) {
@@ -2159,6 +2219,12 @@ fn legible(tint: Rgb, pal: &kit::palette::Palette) -> Rgb {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn content_stays_in_the_middle_of_a_closed_island_and_at_the_top_of_an_open_one() {
+        assert_eq!([sink(0.0), sink(SWELL.1), sink(-DIP), sink(OPEN_DEPTH)], [0.0, SWELL.1 / 2.0, -DIP / 2.0, 0.0]);
+        assert!((0..2000).all(|i| (sink(i as f64 * 0.1) - sink(i as f64 * 0.1 + 0.1)).abs() < 0.06));
+    }
 
     #[test]
     fn transparent_edge_lands_on_whole_pixels_at_fractional_scales() {

@@ -5,7 +5,7 @@ description: Digit's design language — the calm, dark, rounded look and motion
 
 # Digit design principles
 
-Digit is a calm, fast Wayland shell. Everything should feel like one product: dark and quiet surfaces, one accent color pulled from the wallpaper, soft round shapes that hug the screen edges, and motion that settles rather than bounces. When in doubt, **copy the nearest existing component exactly** instead of inventing a new look.
+Digit is a calm, fast Wayland shell. Everything should feel like one product: dark and quiet surfaces, one accent color pulled from the wallpaper, soft round shapes that hug the screen edges, and motion that answers at once and settles with a small bounce. When in doubt, **copy the nearest existing component exactly** instead of inventing a new look.
 
 ## 1. The rules that matter most
 
@@ -82,8 +82,10 @@ Use `kit::motion::{Tween, Curve}`; drive animations from the frame clock (`add_t
 
 | Moment | Curve | Duration |
 |---|---|---|
-| Panel/overlay opens (settle in) | `Curve(0.16, 1.0, 0.3, 1.0)` | ~420 ms (dialogs 260) |
-| Panel closes (leave) | `Curve(0.4, 0.0, 0.9, 0.6)` | ~240 ms (dialogs 150) |
+| The island and other floating shapes change size | `motion::morph()` (1.4% over) | `MORPH_MS` 400 ms, there in ~180 |
+| Small changes: a hovered island swells, a floating card drops in, a button is let go | `motion::bounce()` (10% over) | `BOUNCE_MS` 320 ms |
+| Edge-docked panel/overlay opens (settle in) | `SETTLE` `Curve(0.16, 1.0, 0.3, 1.0)` | ~420 ms (dialogs 260) |
+| Edge-docked panel closes (leave) | `Curve(0.4, 0.0, 0.9, 0.6)` | ~240 ms (dialogs 150) |
 | Hover glow on | `STANDARD` | 160 ms |
 | Hover glow off | `STANDARD` | 240–280 ms |
 | Small UI changes, tab cross-fade | `STANDARD` | 140–240 ms |
@@ -94,7 +96,12 @@ Use `kit::motion::{Tween, Curve}`; drive animations from the frame clock (`add_t
 - Dialogs and overlay cards use `kit::ui::settle` (fade + 18 px drop).
 - Hover is a tween per target (`glow[i]`), never an instant color swap; hovered round buttons grow by ~1.5 px.
 - Springs (edge rubber-band) are critically damped; resistance follows the curve `(1 − 1/(x·0.55/d + 1))·d`.
-- Panels that close on "leave" wait ~350 ms after the pointer leaves.
+- **Answer on the first frame.** What opens on hover shows it at once (the island swells), then opens after a short rest (island 90 ms, dock edge 60 ms). Never wait first and move later.
+- **Content comes with its shape.** It's laid out in full from the start, and the growing shape uncovers it; don't hold it back until the shape is there.
+- **Sizes and floating things may go too far; what touches a screen edge may not** — it would come off the edge. Those use `SETTLE`.
+- **The dock doesn't bounce.** It answers as fast as the island, but comes out and lets go of its icons with `EMPHASIZED_DECEL` (360 and 280 ms).
+- Ask for springs through `morph()`, `bounce()` or `springy(curve)`, so the Bounce switch and Reduce motion hold.
+- Panels that close on "leave" wait ~350 ms after the pointer leaves; the island 220 ms, the dock 300 ms.
 - Prefer whole-pixel positions for moving text (round offsets) so text stays crisp.
 
 ## 6. Surfaces and windows

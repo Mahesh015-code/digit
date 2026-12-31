@@ -98,7 +98,7 @@ impl View {
     pub(super) fn draw_lights(&self, s: &gtk::Snapshot, now: i64) {
         let mid = self.header() / 2.0;
         // The outermost light sits as far from the right edge as from the top and bottom.
-        let mut x = CX + self.w.value(now) / 2.0 - mid;
+        let mut x = CX + self.width(now) / 2.0 - mid;
         let replay = self.feel.on(Hot::Lights, self.taping.get() == Mode::Replay, now);
         let tape = Light::Record(Mode::Replay).color().mix(Light::Record(Mode::Record).color(), replay);
         for (shown, color) in self.lights.iter().zip([tape, Light::Screen.color(), Light::Camera.color(), Light::Mic.color()]) {

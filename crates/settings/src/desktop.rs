@@ -1070,6 +1070,7 @@ fn effects(body: &gtk::Box, t: &toml::Table) {
             Part::Notifications => ("notifications", "Notification list", ""),
             Part::AppGrid => ("apps", "App grid pages", ""),
             Part::Screenshot => ("screenshot_region", "Screenshot selection", ""),
+            Part::Bounce => ("airline_stops", "Bounce", "The island and panels go a little too far before they settle"),
         };
         toggle(&look, icon, title, sub, part.key(), part.chosen(t))
     }).collect();
@@ -2955,7 +2956,7 @@ mod reduction_tests {
 
     #[test]
     fn each_child_is_controlled_only_by_its_own_master() {
-        for (key, motion) in [("smooth_scroll", true), ("smooth_caret", true), ("intro", true), ("intro_sound", true), ("compositor_motion", true), ("hypr_window_anim", true), ("hypr_workspace_anim", true), ("niri_motion", true), ("hypr_motion", true), ("spaces_glide", true), ("overview_open", true), ("desktop_lyrics_beat", true), ("button_motion", true), ("dock_glide_motion", true), ("snap_motion", true), ("hypr_shadow", false), ("hypr_blur", false), ("menubar_look", false)] {
+        for (key, motion) in [("smooth_scroll", true), ("smooth_caret", true), ("intro", true), ("intro_sound", true), ("compositor_motion", true), ("hypr_window_anim", true), ("hypr_workspace_anim", true), ("niri_motion", true), ("hypr_motion", true), ("spaces_glide", true), ("overview_open", true), ("desktop_lyrics_beat", true), ("button_motion", true), ("dock_glide_motion", true), ("snap_motion", true), ("bounce_motion", true), ("hypr_shadow", false), ("hypr_blur", false), ("menubar_look", false)] {
             assert_eq!(controlled_in(key, false, false, false), None);
             assert_eq!(controlled_in(key, !motion, motion, false), None);
             assert_eq!(controlled_in(key, motion, !motion, false), Some(if motion { "Off while Reduce motion is on" } else { "Off while Reduce effects is on" }));

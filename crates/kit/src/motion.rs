@@ -11,10 +11,11 @@ pub enum Part {
     Notifications,
     AppGrid,
     Screenshot,
+    Bounce,
 }
 
 impl Part {
-    pub const ALL: [Part; 7] = [Part::Buttons, Part::DockClicks, Part::DockLaunch, Part::DockGlide, Part::Notifications, Part::AppGrid, Part::Screenshot];
+    pub const ALL: [Part; 8] = [Part::Buttons, Part::DockClicks, Part::DockLaunch, Part::DockGlide, Part::Notifications, Part::AppGrid, Part::Screenshot, Part::Bounce];
 
     /// Its setting, which is on unless it's turned off.
     pub fn key(self) -> &'static str {
@@ -26,6 +27,7 @@ impl Part {
             Part::Notifications => "notification_motion",
             Part::AppGrid => "appgrid_motion",
             Part::Screenshot => "snap_motion",
+            Part::Bounce => "bounce_motion",
         }
     }
 
@@ -123,12 +125,33 @@ pub const EMPHASIZED_DECEL: Curve = Curve::new(0.05, 0.7, 0.1, 1.0);
 pub const FAST_SPATIAL: Curve = Curve::Spring { decay: 7.5, frequency: 7.3 };
 pub const DEFAULT_SPATIAL: Curve = Curve::Spring { decay: 7.6, frequency: 5.6 };
 pub const RETURN_SPATIAL: Curve = Curve::Spring { decay: 9.0, frequency: 0.0 };
+/// For something small, which has to go further over to be seen at all: by 10%.
+pub const BOUNCE: Curve = Curve::Spring { decay: 4.8, frequency: 6.5 };
+pub const BOUNCE_MS: i64 = 320;
+/// How long a shape takes to turn into another, there and back (see [`morph`]).
+pub const MORPH_MS: i64 = 400;
 pub const FAST_EFFECTS: Curve = Curve::new(0.31, 0.94, 0.34, 1.0);
 pub const STANDARD: Curve = Curve::new(0.2, 0.0, 0.0, 1.0);
 pub const IN_OUT_CUBIC: Curve = Curve::new(0.65, 0.0, 0.35, 1.0);
 /// Sets off gently and settles gently, for what crosses much of the screen.
 pub const GENTLE: Curve = Curve::new(0.33, 0.0, 0.15, 1.0);
 pub const REVEAL: Curve = Curve::new(0.45, 0.0, 0.15, 1.0);
+
+/// How a shape turns into another: a hair too large, or too small on its way back. For sizes, and
+/// for what floats; what is attached to a screen edge would come off it.
+pub fn morph() -> Curve {
+    springy(DEFAULT_SPATIAL)
+}
+
+/// `morph` for a small change: a pill that swells, a button that is let go.
+pub fn bounce() -> Curve {
+    springy(BOUNCE)
+}
+
+/// `curve`, which goes over its end, or one that doesn't where that is turned off.
+pub fn springy(curve: Curve) -> Curve {
+    if on(Part::Bounce) { curve } else { RETURN_SPATIAL }
+}
 
 impl Curve {
     pub const fn new(x1: f64, y1: f64, x2: f64, y2: f64) -> Self {
@@ -273,7 +296,7 @@ mod tests {
     #[test]
     fn springs_settle_on_time_and_keep_velocity_on_reversal() {
         apply(false);
-        for (curve, expected) in [(FAST_SPATIAL, 1.040), (DEFAULT_SPATIAL, 1.014), (RETURN_SPATIAL, 1.0)] {
+        for (curve, expected) in [(BOUNCE, 1.098), (FAST_SPATIAL, 1.040), (DEFAULT_SPATIAL, 1.014), (RETURN_SPATIAL, 1.0)] {
             let peak = (0..=1000).map(|i| curve.at(i as f64 / 1000.0)).fold(0.0, f64::max);
             assert!((peak - expected).abs() < 0.001);
             let mut t = Tween::still(0.0);
@@ -286,6 +309,49 @@ mod tests {
             assert!(t.value(509_999).abs() < 1e-6);
             assert_eq!(t.value(510_000), 0.0);
         }
+    }
+
+    #[test]
+    fn nothing_goes_too_far_with_the_bounce_turned_off() {
+        apply(false);
+        let peak = |curve: Curve| (0..=1000).map(|i| curve.at(i as f64 / 1000.0)).fold(0.0, f64::max);
+        OFF.set(0);
+        assert!(peak(morph()) > 1.01 && peak(bounce()) > 1.09);
+        OFF.set(Part::Bounce.bit());
+        assert!([morph(), bounce(), springy(FAST_SPATIAL)].into_iter().all(|c| peak(c) <= 1.0));
+        OFF.set(0);
+    }
+
+    /// The island of the shell this follows, as wide as it was seen every 33 ms: 84 to 466 pixels
+    /// in 200 ms, 4 too many, and back from 1080 to 84 by way of 70.
+    #[test]
+    fn a_morph_arrives_in_a_fifth_of_a_second_and_dips_on_its_way_back() {
+        apply(false);
+        OFF.set(0);
+        let at = |t: &Tween, ms: i64| t.value(ms * 1000);
+        let mut open = Tween::still(116.0);
+        open.go(780.0, 0, MORPH_MS, morph());
+        assert!((0..=200).any(|ms| at(&open, ms) >= 780.0));
+        assert!((0..=400).all(|ms| at(&open, ms) < 792.0));
+        assert!((at(&open, 370) - 780.0).abs() < 1.0);
+        let mut close = Tween::still(780.0);
+        close.go(116.0, 0, MORPH_MS, morph());
+        let least = (0..=400).map(|ms| at(&close, ms)).fold(f64::MAX, f64::min);
+        assert!((104.0..110.0).contains(&least), "{least}");
+    }
+
+    #[test]
+    fn a_swell_keeps_its_speed_as_it_turns_into_opening() {
+        apply(false);
+        OFF.set(0);
+        let mut t = Tween::still(116.0);
+        t.go(130.0, 0, BOUNCE_MS, bounce());
+        let (at, before) = (t.value(90_000), t.value(89_900));
+        t.go(780.0, 90_000, MORPH_MS, morph());
+        assert_eq!(t.value(90_000), at);
+        assert!(t.value(90_100) - at >= (at - before) * 0.9);
+        // From the pointer's first touch it's there in under 300 ms.
+        assert!((90..=290).any(|ms| t.value(ms * 1000) >= 780.0));
     }
 
     #[test]

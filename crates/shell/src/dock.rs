@@ -16,6 +16,11 @@ mod lively;
 mod stack;
 
 const LIFT: f64 = 8.0;
+/// How long the pointer rests at the screen's edge, or on the hidden dock, for it to come out:
+/// just enough to tell that from passing by.
+const EDGE_MS: u64 = 60;
+/// How long after the pointer left it hides.
+const LEAVE_MS: u64 = 300;
 const MENU_W: f64 = 236.0;
 const ROW: f64 = 34.0;
 
@@ -593,7 +598,7 @@ fn trigger(app: &Rc<App>, monitor: &gdk::Monitor, side: Side) -> gtk::Window {
         let generation = flag.get() + 1;
         flag.set(generation);
         let (weak, flag, output) = (weak.clone(), flag.clone(), output.clone());
-        glib::timeout_add_local_once(Duration::from_millis(180), move || {
+        glib::timeout_add_local_once(Duration::from_millis(EDGE_MS), move || {
             if flag.get() != generation {
                 return;
             }
@@ -1462,7 +1467,7 @@ fn enter(st: &Shared, x: f64, y: f64) {
         settle(st);
     } else {
         let weak = Rc::downgrade(st);
-        glib::timeout_add_local_once(Duration::from_millis(140), move || {
+        glib::timeout_add_local_once(Duration::from_millis(EDGE_MS), move || {
             let Some(st) = weak.upgrade() else { return };
             let go = st.try_borrow().is_ok_and(|s| s.inside && s.leave == generation);
             if go {
@@ -1485,7 +1490,7 @@ fn moved_to(st: &Shared, p: Point) {
         s.pointer = Some(p);
         let now = glib::monotonic_time();
         let over = s.over_body(p, now) && s.geo.mag > 1.0;
-        s.magnify.go(if over { 1.0 } else { 0.0 }, now, if over { 220 } else { 300 }, motion::STANDARD);
+        s.magnify.go(if over { 1.0 } else { 0.0 }, now, if over { 160 } else { 300 }, motion::STANDARD);
         let at = if s.over_body(p, now) && s.drag.as_ref().is_none_or(|d| !d.moving) { s.index_at(p.0, now) } else { None };
         if at != s.hover {
             s.hover = at;
@@ -1521,7 +1526,7 @@ fn left(st: &Shared) {
     region(st);
     kick(st);
     let weak = Rc::downgrade(st);
-    glib::timeout_add_local_once(Duration::from_millis(520), move || {
+    glib::timeout_add_local_once(Duration::from_millis(LEAVE_MS), move || {
         let Some(st) = weak.upgrade() else { return };
         let same = st.try_borrow().is_ok_and(|s| s.leave == generation && !s.inside);
         if same {

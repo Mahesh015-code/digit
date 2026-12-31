@@ -3,15 +3,25 @@
 use super::*;
 use super::edit::Tool;
 
+/// How long the pointer rests on the island before it opens. It has swelled by then, and no
+/// window lies under it to be reached for instead.
+const OPEN_MS: u64 = 90;
+/// How long after the pointer left it folds.
+const FOLD_MS: u64 = 220;
+
 impl Notch {
     pub(super) fn hover(&self, inside: bool) {
-        let (open, peek, hover) = {
+        let (open, peek, hover, turned) = {
             let mut v = self.0.borrow_mut();
+            let turned = v.hovered != inside;
             v.hovered = inside;
             v.leave += 1;
             v.dwell += 1;
-            (v.open, v.app.peek.borrow().is_some(), v.app.prefs.borrow().hover)
+            (v.open, v.app.peek.borrow().is_some(), v.app.prefs.borrow().hover, turned)
         };
+        if turned && !open {
+            self.refresh();
+        }
         if inside {
             if hover && !open && !peek {
                 self.dwell();
@@ -19,7 +29,7 @@ impl Notch {
         } else {
             let generation = self.0.borrow().leave;
             let weak = Rc::downgrade(&self.0);
-            glib::timeout_add_local_once(Duration::from_millis(crate::app::LEAVE_MS), move || {
+            glib::timeout_add_local_once(Duration::from_millis(FOLD_MS), move || {
                 if let Some(v) = weak.upgrade() {
                     let fold = {
                         let v = v.borrow();
@@ -40,7 +50,7 @@ impl Notch {
             v.dwell
         };
         let weak = Rc::downgrade(&self.0);
-        glib::timeout_add_local_once(Duration::from_millis(300), move || {
+        glib::timeout_add_local_once(Duration::from_millis(OPEN_MS), move || {
             if let Some(v) = weak.upgrade() {
                 let open = {
                     let v = v.borrow();
