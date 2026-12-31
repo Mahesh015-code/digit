@@ -376,6 +376,8 @@ struct State {
     css: gtk::CssProvider,
     open: bool,
     mode: Mode,
+    /// Opened straight on a page, with none of the rest of Spotlight behind it.
+    paged: bool,
     shown: Mode,
     items: Vec<Item>,
     lines: Vec<Line>,
@@ -473,10 +475,33 @@ fn page(app: &Rc<App>, to: Mode) {
     }
     if !open {
         l.open();
+        l.0.borrow_mut().paged = true;
     }
     let field = l.0.borrow().field.clone();
     field.set_text("");
     l.set_mode(to);
+}
+
+/// What Escape does.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Back {
+    Clear,
+    All,
+    Close,
+}
+
+/// One step back at a time, but for a page that was opened by itself: there is nothing behind it
+/// to go back to, so it closes at once.
+fn escape(empty: bool, mode: Mode, paged: bool) -> Back {
+    if paged && mode != Mode::All {
+        Back::Close
+    } else if !empty {
+        Back::Clear
+    } else if mode != Mode::All {
+        Back::All
+    } else {
+        Back::Close
+    }
 }
 
 pub fn clips_changed(app: &Rc<App>) {
@@ -643,6 +668,7 @@ impl Launcher {
             css,
             open: false,
             mode: Mode::All,
+            paged: false,
             shown: Mode::All,
             items: Vec::new(),
             lines: Vec::new(),
@@ -724,14 +750,17 @@ impl Launcher {
             let ctrl = mods.contains(gdk::ModifierType::CONTROL_MASK);
             let empty = me.0.borrow().field.text().is_empty();
             let mode = me.0.borrow().mode;
+            let paged = me.0.borrow().paged;
             match key {
-                gdk::Key::Escape if !empty => {
-                    let field = me.0.borrow().field.clone();
-                    field.set_text("");
-                }
-                gdk::Key::Escape if mode != Mode::All => me.set_mode(Mode::All),
-                gdk::Key::Escape => me.close(),
-                gdk::Key::BackSpace if empty && mode != Mode::All => me.set_mode(Mode::All),
+                gdk::Key::Escape => match escape(empty, mode, paged) {
+                    Back::Clear => {
+                        let field = me.0.borrow().field.clone();
+                        field.set_text("");
+                    }
+                    Back::All => me.set_mode(Mode::All),
+                    Back::Close => me.close(),
+                },
+                gdk::Key::BackSpace if empty && mode != Mode::All && !paged => me.set_mode(Mode::All),
                 gdk::Key::Return | gdk::Key::KP_Enter => me.activate(None),
                 gdk::Key::Down | gdk::Key::Tab => me.step_selection(1),
                 gdk::Key::Up | gdk::Key::ISO_Left_Tab => me.step_selection(-1),
@@ -967,6 +996,7 @@ impl Launcher {
             s.windows.clear();
             s.open = true;
             s.mode = Mode::All;
+            s.paged = false;
             let now = glib::monotonic_time();
             let how = s.app.prefs.borrow().spotlight_open;
             s.how = how;
@@ -1122,7 +1152,12 @@ impl Launcher {
     }
 
     fn set_mode(&self, mode: Mode) {
-        self.0.borrow_mut().mode = mode;
+        {
+            let mut s = self.0.borrow_mut();
+            s.mode = mode;
+            // Gone to by hand, all of Spotlight is behind what's opened next.
+            s.paged &= mode != Mode::All;
+        }
         self.search();
     }
 
@@ -2370,7 +2405,17 @@ glib::wrapper! {
 
 #[cfg(test)]
 mod tests {
-    use super::{Act, Setting, find_settings};
+    use super::{Act, Back, Mode, Setting, escape, find_settings};
+
+    #[test]
+    fn escape_closes_a_page_opened_by_itself_and_steps_back_from_one_picked_in_spotlight() {
+        for empty in [true, false] {
+            assert_eq!(escape(empty, Mode::Clip, true), Back::Close);
+            assert_eq!(escape(empty, Mode::Emoji, true), Back::Close);
+        }
+        let steps = [escape(false, Mode::Clip, false), escape(true, Mode::Clip, false), escape(false, Mode::All, false), escape(true, Mode::All, false)];
+        assert_eq!(steps, [Back::Clear, Back::All, Back::Clear, Back::Close]);
+    }
 
     #[test]
     fn buttons_are_round_from_rounded_up_and_square_off_below() {
