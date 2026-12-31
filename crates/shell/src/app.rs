@@ -20,9 +20,29 @@ pub enum Peek {
     Privacy { light: crate::privacy::Light, who: String },
 }
 
+/// How far something a key just changed is turned up.
+pub struct Level {
+    pub icon: &'static str,
+    /// What shows: nothing while muted.
+    pub value: f64,
+    pub muted: bool,
+}
+
 impl Peek {
+    /// The level it shows, which takes the clock's place in the island.
+    pub fn level(&self) -> Option<Level> {
+        match self {
+            Peek::Volume { muted: true, .. } => Some(Level { icon: "volume_off", value: 0.0, muted: true }),
+            Peek::Volume { level, .. } => Some(Level { icon: if *level < 0.5 { "volume_down" } else { "volume_up" }, value: *level, muted: false }),
+            Peek::Osd { icon, level: Some(level), .. } => Some(Level { icon, value: *level, muted: false }),
+            _ => None,
+        }
+    }
+
     pub fn same_kind(&self, other: &Peek) -> bool {
         match (self, other) {
+            // One takes over from the other in place.
+            (a, b) if a.level().is_some() || b.level().is_some() => a.level().is_some() && b.level().is_some(),
             (Peek::Notification { id: a, .. }, Peek::Notification { id: b, .. }) => a == b,
             _ => std::mem::discriminant(self) == std::mem::discriminant(other),
         }
@@ -81,13 +101,11 @@ impl Peek {
 
     pub fn wing(&self) -> f64 {
         match self {
-            Peek::Volume { .. } => 108.0,
             Peek::Track { .. } => 140.0,
             Peek::Notification { .. } => 200.0,
             Peek::Note { .. } => 140.0,
             Peek::Mode { .. } => 96.0,
-            Peek::Osd { level: Some(_), .. } => 108.0,
-            Peek::Osd { .. } => 120.0,
+            Peek::Volume { .. } | Peek::Osd { .. } => 120.0,
             Peek::Privacy { .. } => 150.0,
             Peek::Battery { device: Some(_), .. } => 150.0,
             Peek::Battery { .. } => 132.0,
@@ -1020,6 +1038,11 @@ impl App {
         self.changed();
     }
 
+    /// Tells what was asked for last from what was before.
+    pub fn requested(&self) -> u64 {
+        self.shown_gen.get()
+    }
+
     fn hold(self: &Rc<Self>, ms: u64) {
         let generation = self.shown_gen.get() + 1;
         self.shown_gen.set(generation);
@@ -1121,6 +1144,17 @@ pub enum Ending {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_levels_take_the_clocks_place_and_they_take_over_from_each_other() {
+        let osd = |level| Peek::Osd { icon: "keyboard", text: String::new(), level };
+        let volume = Peek::Volume { level: 0.6, muted: false };
+        assert!(volume.same_kind(&osd(Some(0.2))) && osd(Some(0.2)).same_kind(&volume));
+        assert!(!volume.same_kind(&osd(None)) && !osd(None).same_kind(&volume) && osd(None).same_kind(&osd(None)));
+        assert!([osd(None), Peek::Battery { level: 9, device: None }, Peek::Mode { icon: "", label: "", on: true }].iter().all(|p| p.level().is_none()));
+        let muted = Peek::Volume { level: 0.6, muted: true }.level().unwrap();
+        assert_eq!((muted.icon, muted.value), ("volume_off", 0.0));
+    }
 
     fn palette(accent: &str, surface: &str, wide: bool) -> Palette {
         App::palette_for(&toml::from_str("").unwrap(), surface, accent, Roles::default(), false, wide)

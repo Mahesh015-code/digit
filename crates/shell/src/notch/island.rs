@@ -328,19 +328,7 @@ impl View {
                 self.draw_volume(s, now);
                 s.pop();
             }
-            Head::Peek(Peek::Volume { level, muted }) => {
-                let icon = if *muted { "volume_off" } else if *level < 0.5 { "volume_down" } else { "volume_up" };
-                self.icon(s, icon, 18.0, false, pal.ink_main, self.lead(l0, 18.0) + 9.0, mid);
-                self.text(s, if *muted { "Muted" } else { "Volume" }, 15.0, REST, pal.ink_meta, l0 + 24.0, mid, left - 24.0, start);
-                let value = self.meter.value(now).clamp(0.0, 1.0);
-                let percent = format!("{}%", (value * 100.0).round());
-                // Size the label for the widest value so "100%" never ellipsizes and the meter
-                // does not change length while the number animates.
-                let label = self.text_width("100%", 15.0, Face::Number(560)).ceil() + 2.0;
-                self.text(s, &percent, 15.0, Face::Number(560), pal.ink_main, r1 - label, mid, label, end);
-                let track = Rect { x: r0, y: mid - 1.5, w: (right - label - 8.0).max(0.0), h: 3.0 };
-                self.bar(s, &track, value, pal.ink_main.alpha(0.15), pal.ink_main);
-            }
+            Head::Peek(Peek::Volume { .. } | Peek::Osd { level: Some(_), .. }) => self.draw_gauge(s, mid, self.fade.value(now).clamp(0.0, 1.0), now),
             Head::Peek(Peek::Track { title, artist }) => {
                 let (rect, r) = self.cover(l0, mid);
                 self.draw_art(s, &rect, r, 1.0);
@@ -368,20 +356,9 @@ impl View {
                     });
                 }
             }
-            Head::Peek(Peek::Osd { icon, text, level }) => {
+            Head::Peek(Peek::Osd { icon, text, .. }) => {
                 self.icon(s, icon, 18.0, false, pal.ink_main, self.lead(l0, 18.0) + 9.0, mid);
-                match level {
-                    Some(_) => {
-                        self.text(s, text, 15.0, REST, pal.ink_meta, l0 + 24.0, mid, left - 24.0, start);
-                        let value = self.meter.value(now).clamp(0.0, 1.0);
-                        let percent = format!("{}%", (value * 100.0).round());
-                        let label = self.text_width("100%", 15.0, Face::Number(560)).ceil() + 2.0;
-                        self.text(s, &percent, 15.0, Face::Number(560), pal.ink_main, r1 - label, mid, label, end);
-                        let track = Rect { x: r0, y: mid - 1.5, w: (right - label - 8.0).max(0.0), h: 3.0 };
-                        self.bar(s, &track, value, pal.ink_main.alpha(0.15), pal.ink_main);
-                    }
-                    None => self.text(s, text, 15.0, POINT, pal.ink_main, r0, mid, right, end),
-                }
+                self.text(s, text, 15.0, POINT, pal.ink_main, r0, mid, right, end);
             }
             Head::Peek(Peek::Mode { icon, label, on }) => {
                 let (glyph, tint) = match *label {

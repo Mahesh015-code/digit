@@ -17,6 +17,7 @@ use std::rc::{Rc, Weak};
 use std::time::Duration;
 
 mod edit;
+mod gauge;
 mod hide;
 mod input;
 mod island;
@@ -235,7 +236,7 @@ struct View {
     fade: Tween,
     sheet: Tween,
     back: Tween,
-    meter: Tween,
+    gauge: gauge::Gauge,
     art_scale: Tween,
     head: Head,
     want: Head,
@@ -404,7 +405,7 @@ impl Notch {
             fade: Tween::still(1.0),
             sheet: Tween::still(0.0),
             back: Tween::still(0.0),
-            meter: Tween::still(0.0),
+            gauge: gauge::Gauge::new(),
             art_scale: Tween::still(1.0),
             head: Head::Idle(false),
             want: Head::Idle(false),
@@ -1603,6 +1604,7 @@ impl View {
                 let wing = (self.text_width(text, 15.0, POINT) + 28.0).clamp(p.wing(), 260.0);
                 (self.centre() + room + 2.0 * wing, 0.0, self.idle_r())
             }
+            Head::Peek(p) if p.level().is_some() => (gauge::W + room, 0.0, self.idle_r()),
             Head::Peek(p) => (self.centre() + room + 2.0 * p.wing(), 0.0, self.idle_r()),
             Head::Call => {
                 // Size for the widest digits of the current length, so the island holds still
@@ -1633,7 +1635,7 @@ impl View {
 
     /// How wide the island is, whatever a spring makes of it: never narrower than what's in it.
     fn width(&self, now: i64) -> f64 {
-        self.w.value(now).max(self.w.target().min(self.clock_width() + 20.0))
+        self.w.value(now).max(self.w.target().min(self.clock_width() + 20.0)) + self.gauge.over(now)
     }
 
     /// How deep the island goes below its header.
@@ -1684,12 +1686,14 @@ impl View {
         let want = self.target(now);
         self.rise(&want);
         let was_peek = matches!(self.want, Head::Peek(_));
+        let gauged = matches!(&self.want, Head::Peek(p) if p.level().is_some());
+        let gauges = matches!(&want, Head::Peek(p) if p.level().is_some());
         let (w, depth, r) = self.outline(&want, now);
         let deep = depth.max(self.depth.value(now)) > SWELL.1 + 1.0;
         let (ms, curve) = if self.open || deep {
             (motion::MORPH_MS, motion::morph())
         } else if matches!(want, Head::Peek(_)) {
-            (350, motion::springy(motion::FAST_SPATIAL))
+            if gauges { (motion::MORPH_MS, motion::morph()) } else { (350, motion::springy(motion::FAST_SPATIAL)) }
         } else if (w - self.w.value(now)).abs() > 2.0 * SWELL.0 {
             (motion::MORPH_MS, motion::morph())
         } else {
@@ -1705,24 +1709,21 @@ impl View {
             self.sheet.go(0.0, now, 90, motion::FAST_EFFECTS);
         }
         self.back.go(if matches!(want, Head::Peek(_)) { 1.0 } else { 0.0 }, now, 200, motion::STANDARD);
-        let hush = if self.app.dock() == Dock::Screen && matches!(want, Head::Peek(Peek::Notification { .. })) { 0.0 } else { 1.0 };
+        let hush = if gauges || self.app.dock() == Dock::Screen && matches!(want, Head::Peek(Peek::Notification { .. })) { 0.0 } else { 1.0 };
         if self.hush.target() != hush {
             if hush == 0.0 {
                 self.hush.go(0.0, now, 120, motion::FAST_EFFECTS);
             } else {
-                self.hush.after(1.0, now, 180, 260, motion::STANDARD);
+                self.hush.after(1.0, now, if gauged { 90 } else { 180 }, 260, motion::STANDARD);
             }
         }
-        let gauge = match &want {
-            Head::Peek(Peek::Volume { level, .. }) => Some((*level, matches!(self.head, Head::Peek(Peek::Volume { .. })))),
-            Head::Peek(Peek::Osd { level: Some(level), .. }) => Some((*level, matches!(self.head, Head::Peek(Peek::Osd { level: Some(_), .. })))),
-            _ => None,
-        };
-        if let Some((level, same)) = gauge {
-            if !same {
-                self.meter.set(level);
+        if let Head::Peek(p) = &want && let Some(level) = p.level() {
+            let fresh = !matches!(&self.head, Head::Peek(p) if p.level().is_some());
+            if fresh && self.head == Head::Idle(false) && self.fade.settled(now) {
+                // Nothing has to go before it comes.
+                self.fade.set(0.0);
             }
-            self.meter.go(level.clamp(0.0, 1.0), now, 200, motion::STANDARD);
+            self.gauge.go(&level, fresh && !gauged, self.app.requested(), now);
         }
         {
             let lights = self.app.lights.borrow();
@@ -1752,7 +1753,9 @@ impl View {
         if self.fade.target() == 0.0 && self.fade.settled(now) {
             self.head = self.want.clone();
             let shape_left = self.w.left_ms(now).max(self.depth.left_ms(now));
-            self.fade.after(1.0, now, shape_left / 6, 200, motion::STANDARD);
+            // What a key changed answers at once, as the clock goes.
+            let wait = if matches!(&self.head, Head::Peek(p) if p.level().is_some()) { 16 } else { shape_left / 6 };
+            self.fade.after(1.0, now, wait, 200, motion::STANDARD);
         }
         if self.above {
             let slides = self.over_slides();
@@ -1797,8 +1800,9 @@ impl View {
         if self.shadow.target() != shadow {
             self.shadow.go(shadow, now, 360, motion::STANDARD);
         }
-        let tweens = [&self.w, &self.depth, &self.r, &self.fade, &self.sheet, &self.back, &self.meter, &self.art_scale, &self.fill, &self.tune, &self.hush, &self.page, &self.flip, &self.float, &self.widen, &self.menu, &self.glass, &self.shadow, &self.over_in, &self.notch_away];
-        let moving = self.feel.busy(now) || self.land.busy(now) || self.tiles.step(now) || tweens.into_iter().chain(&self.bar_away).chain(&self.card).chain(self.glow.iter()).chain(self.lights.iter()).any(|t| !t.settled(now));
+        let tweens = [&self.w, &self.depth, &self.r, &self.fade, &self.sheet, &self.back, &self.art_scale, &self.fill, &self.tune, &self.hush, &self.page, &self.flip, &self.float, &self.widen, &self.menu, &self.glass, &self.shadow, &self.over_in, &self.notch_away];
+        let gauge = self.gauge.step(now);
+        let moving = gauge || self.feel.busy(now) || self.land.busy(now) || self.tiles.step(now) || tweens.into_iter().chain(&self.bar_away).chain(&self.card).chain(self.glow.iter()).chain(self.lights.iter()).any(|t| !t.settled(now));
         let rolling = !motion::reduced() && self.roll.iter().flatten().any(|t| now < t + ROLL);
         let showing = self.pill.showing();
         let pill = self.pill.step(now);
