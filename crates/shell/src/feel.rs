@@ -55,7 +55,11 @@ impl<K: Copy + PartialEq> Feel<K> {
     }
 
     fn get(&self, key: K, read: impl Fn(&Mark<K>) -> f64) -> f64 {
-        self.0.borrow().iter().find(|m| m.key == key).map_or(0.0, read).clamp(0.0, 1.0)
+        self.raw(key, read).clamp(0.0, 1.0)
+    }
+
+    fn raw(&self, key: K, read: impl Fn(&Mark<K>) -> f64) -> f64 {
+        self.0.borrow().iter().find(|m| m.key == key).map_or(0.0, read)
     }
 
     /// The pointer is on `keys`: a button, and what it stands on.
@@ -83,7 +87,7 @@ impl<K: Copy + PartialEq> Feel<K> {
 
     /// Lets go of whatever is pressed.
     pub fn release(&self, now: i64) {
-        self.0.borrow_mut().iter_mut().for_each(|m| go(&mut m.press, 0.0, now, 280, motion::EMPHASIZED_DECEL));
+        self.0.borrow_mut().iter_mut().for_each(|m| go(&mut m.press, 0.0, now, motion::BOUNCE_MS, motion::bounce()));
     }
 
     /// How lit it is.
@@ -91,9 +95,10 @@ impl<K: Copy + PartialEq> Feel<K> {
         self.get(key, |m| m.glow.value(now))
     }
 
-    /// Its size against its own, for being pressed; `depth` is how far it gives.
+    /// Its size against its own, for being pressed; `depth` is how far it gives. Let go, it comes
+    /// back a hair too large first.
     pub fn scale(&self, key: K, depth: f64, now: i64) -> f64 {
-        1.0 - depth * self.get(key, |m| m.press.value(now))
+        1.0 - depth * self.raw(key, |m| m.press.value(now)).clamp(-0.2, 1.0)
     }
 
     /// How far on it is, on its way to `on`. The first time there's nothing to come from.

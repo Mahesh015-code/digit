@@ -275,7 +275,7 @@ pub enum Mount {
 
 /// The gap a card keeps from the screen's edges.
 const CARD_AIR: f64 = 8.0;
-use crate::metrics::CARD_DROP;
+use crate::metrics::{CARD_DROP, CARD_OVER};
 
 /// Opens or closes Control Center from a bar button whose right edge is at `right` and whose
 /// bar ends at `below` (both in screen pixels). When the setting allows, the panel opens beside
@@ -679,7 +679,12 @@ impl Control {
             s.layout = kit::control::read(&crate::config::table());
             s.stats = crate::sysmon::latest();
             let now = glib::monotonic_time();
-            s.rise.go(1.0, now, motion::PANEL_OPEN_MS, motion::SETTLE);
+            // Only a card hangs on nothing: the others would come off the screen's edge.
+            if matches!(s.mount, Mount::Card { .. }) {
+                s.rise.go(1.0, now, motion::BOUNCE_MS, motion::bounce());
+            } else {
+                s.rise.go(1.0, now, motion::PANEL_OPEN_MS, motion::SETTLE);
+            }
             s.fade.after(1.0, now, 60, 220, motion::STANDARD);
             s.window.set_keyboard_mode(KeyboardMode::Exclusive);
             if s.scrim.is_none() {
@@ -1112,7 +1117,7 @@ impl State {
         match self.mount {
             Mount::Corner => (W + FILLET, self.max_h + FILLET),
             Mount::Hang { .. } => (W, self.max_h + 2.0 * FILLET),
-            Mount::Card { .. } => (W, self.max_h + CARD_DROP),
+            Mount::Card { .. } => (W, self.max_h + CARD_DROP + CARD_OVER),
         }
     }
 
@@ -1137,7 +1142,7 @@ impl State {
                 r.x += ((1.0 - rise) * W).round() * if left { -1.0 } else { 1.0 };
                 r
             }
-            Mount::Card { .. } => panel_corner::Rect { x: 0.0, y: (rise.clamp(0.0, 1.0) * CARD_DROP).round(), w: W, h },
+            Mount::Card { .. } => panel_corner::Rect { x: 0.0, y: (rise.max(0.0) * CARD_DROP).min(CARD_DROP + CARD_OVER).round(), w: W, h },
         }
     }
 

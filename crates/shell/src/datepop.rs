@@ -10,7 +10,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 const W: f64 = 360.0;
-use crate::metrics::{CARD_DROP, FILLET, PANEL_PAD as PAD, PANEL_RADIUS as RADIUS};
+use crate::metrics::{CARD_DROP, CARD_OVER, FILLET, PANEL_PAD as PAD, PANEL_RADIUS as RADIUS};
 const HEAD: f64 = 52.0;
 const NAMES: f64 = 26.0;
 const CELL: f64 = 44.0;
@@ -125,7 +125,7 @@ fn list_top() -> f64 {
 
 /// Docked panels include the concave fillets; floating cards use only their rounded body.
 fn surface(agenda: bool, floating: bool) -> (f64, f64) {
-    (W, height(agenda) + if floating { CARD_DROP } else { 2.0 * FILLET })
+    (W, height(agenda) + if floating { CARD_DROP + CARD_OVER } else { 2.0 * FILLET })
 }
 
 fn height(agenda: bool) -> f64 {
@@ -206,7 +206,7 @@ impl Pop {
         s.save();
         if self.floating {
             // A card under the island drops in and fades, as Control Center does.
-            s.translate(&graphene::Point::new(0.0, (slide * CARD_DROP).round() as f32));
+            s.translate(&graphene::Point::new(0.0, (slide * CARD_DROP).min(CARD_DROP + CARD_OVER).round() as f32));
             s.push_opacity(slide.clamp(0.0, 1.0));
         } else {
             // Docked, the panel slides in from the screen's right edge.
@@ -391,7 +391,11 @@ pub fn show(app: &Rc<App>, monitor: Option<gdk::Monitor>, right: f64, y: f64) {
     let paint = Paint::new(1, 1);
     let now_us = glib::monotonic_time();
     let mut slide = Tween::still(0.0);
-    slide.go(1.0, now_us, motion::PANEL_OPEN_MS, motion::SETTLE);
+    if floating {
+        slide.go(1.0, now_us, motion::BOUNCE_MS, motion::bounce());
+    } else {
+        slide.go(1.0, now_us, motion::PANEL_OPEN_MS, motion::SETTLE);
+    }
     let mut fade = Tween::still(0.0);
     fade.after(1.0, now_us, 60, 220, motion::STANDARD);
     let (mut sw, sh) = surface(agenda, floating);
