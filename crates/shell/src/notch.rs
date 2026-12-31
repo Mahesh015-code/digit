@@ -1234,6 +1234,12 @@ fn closed_r(app: &App) -> f64 {
     if app.floating() { (app.header() / 2.0).floor() } else { 14.0 }
 }
 
+/// The closed island around a clock `more` wider than "00:00", with nothing else in it.
+pub(crate) fn closed(app: &App, more: f64) -> crate::intro::Rest {
+    let (float, limit, r) = (if app.floating() { 1.0 } else { 0.0 }, (app.header() / 2.0).floor(), closed_r(app));
+    crate::intro::Rest { top: app.lift() * float, width: CENTRE + more, depth: app.header(), radius: (r * app.notch_round()).clamp(0.0, limit.max(r)), float }
+}
+
 /// See [`View::sink`]: half of `depth` while it's small, then less and less.
 fn sink(depth: f64) -> f64 {
     if depth <= SWELL.1 { depth / 2.0 } else { SWELL.1 / 2.0 * (1.0 - (depth - SWELL.1) / 40.0).max(0.0) }

@@ -297,7 +297,7 @@ struct Frame {
     tints: std::sync::Arc<Vec<kit::palette::Rgb>>,
     /// Which part of the image the crop kept (see `kit::wallfocus`).
     focus: Focus,
-    /// What this screen shows, small and soft, for the lock screen and the app grid to lie on.
+    /// What this screen shows, small and soft, for the app grid to lie on.
     blur: Option<gdk::Texture>,
 }
 
@@ -965,8 +965,7 @@ impl Wallpapers {
         }).collect()
     }
 
-    /// What `output` shows now, small and blurred: the picture the lock screen and the app grid
-    /// lie on. It is made when the wallpaper is, off the main thread, from the very crop the
+    /// What `output` shows now, small and blurred: the picture the app grid lies on. It is made when the wallpaper is, off the main thread, from the very crop the
     /// screen displays, so on a spanning wallpaper each screen blurs its own part. It stays the
     /// same texture until the screen's wallpaper changes.
     pub fn blurred(&self, output: &str) -> Option<gdk::Texture> {
@@ -984,24 +983,6 @@ impl Wallpapers {
         let frame = screen.canvas.imp().scene.borrow().new.clone()?;
         let rect = frame.fit(w, h, 1.0);
         Some((frame.texture, rect))
-    }
-
-    pub fn texture(&self, output: &str) -> Option<gdk::Texture> {
-        let screens = self.screens();
-        let screen = screens.iter().find(|s| s.monitor.borrow().output == output).or(screens.first())?;
-        let frame = screen.canvas.imp().scene.borrow().new.clone()?;
-        // The lock screen consumes a texture, so crop only on that explicit request.
-        let monitor = screen.monitor.borrow().clone();
-        let r = frame.region_for(monitor.rect.w, monitor.rect.h);
-        if r == (Rect { x: 0.0, y: 0.0, w: 1.0, h: 1.0 }) { return Some(frame.texture); }
-        let t = frame.texture;
-        let mut downloader = gdk::TextureDownloader::new(&t);
-        downloader.set_format(gdk::MemoryFormat::R8g8b8a8);
-        let (bytes, stride) = downloader.download_bytes();
-        let pb = Pixbuf::from_bytes(&bytes, gtk::gdk_pixbuf::Colorspace::Rgb, true, 8, t.width(), t.height(), stride as i32);
-        let (w, h) = (t.width() as f64, t.height() as f64);
-        let crop = pb.new_subpixbuf((r.x * w).floor() as i32, (r.y * h).floor() as i32, (r.w * w).floor().max(1.0) as i32, (r.h * h).floor().max(1.0) as i32).copy()?;
-        Some(crate::stash::texture(&crop))
     }
 
     /// The colors of what `output` shows, the strongest first. None for a grey wallpaper.

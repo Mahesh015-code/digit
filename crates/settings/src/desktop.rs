@@ -1076,7 +1076,7 @@ fn effects(body: &gtk::Box, t: &toml::Table) {
     }).collect();
     rows.extend([
         toggle(&look, "widgets", "Widget animations", "", "desktop_motion", prefs::get_bool(t, "desktop_motion", true)),
-        toggle(&look, "lock_open", "Unlock animation", "On a screen without windows", "lock_motion", prefs::get_bool(t, "lock_motion", true)),
+        toggle(&look, "lock_open", "Lock and unlock animation", "", "lock_motion", prefs::get_bool(t, "lock_motion", true)),
         toggle(&look, "swipe_vertical", "Smooth scrolling", "", "smooth_scroll", prefs::get_bool(&t, "smooth_scroll", true)),
         toggle(&look, "animation", "Compositor animations", "Windows and workspaces", "compositor_motion", prefs::get_bool(&t, "compositor_motion", true)),
         toggle(&look, "text_select_move_forward_character", "Smooth caret", "", "smooth_caret", prefs::get_bool(&t, "smooth_caret", true)),

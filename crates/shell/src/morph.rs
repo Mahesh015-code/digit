@@ -46,6 +46,11 @@ impl Outline {
         Self(segs().unwrap_or_default().iter().map(|s| each(s, |p| (at.0 + p.0 * k, at.1 + p.1 * k))).collect())
     }
 
+    /// All of `parts` as one.
+    pub fn all(parts: impl IntoIterator<Item = Self>) -> Self {
+        Self(parts.into_iter().flat_map(|p| p.0).collect())
+    }
+
     /// Left, top, width and height of the box around all its points.
     fn room(&self) -> (f64, f64, f64, f64) {
         let (mut a, mut b) = ((f64::MAX, f64::MAX), (f64::MIN, f64::MIN));
@@ -60,10 +65,6 @@ impl Outline {
         let ((x, y, w, h), (ox, oy, ow, oh)) = (self.room(), other.room());
         let (kx, ky) = (ow / w.max(1e-6), oh / h.max(1e-6));
         Self(self.0.iter().map(|s| each(s, |p| (ox + (p.0 - x) * kx, oy + (p.1 - y) * ky))).collect())
-    }
-
-    pub fn moved(&self, x: f64, y: f64) -> Self {
-        Self(self.0.iter().map(|s| each(s, |p| (p.0 + x, p.1 + y))).collect())
     }
 
     /// Whether the two are made of the same steps, as the weights of a variable font are.

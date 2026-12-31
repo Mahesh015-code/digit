@@ -52,7 +52,7 @@ fn row_words(title: &str) -> &'static str {
         "Smooth scrolling" => "mouse wheel glide",
         "Smooth caret" => "cursor spotlight typing blink",
         "Widget animations" => "clock digits roll rings",
-        "Unlock animation" => "lock screen wallpaper clock",
+        "Lock and unlock animation" => "lock screen wallpaper clock island padlock",
         "Bounce" => "spring overshoot elastic island notch",
         "Reduce motion" => "animations off",
         "Compositor animations" => "opening closing switching",

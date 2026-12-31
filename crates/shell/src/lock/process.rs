@@ -235,7 +235,7 @@ fn update(app: &Rc<App>, phase: Phase) {
         Phase::Revealing => {
             let go = Rc::new(Cell::new(None));
             for monitor in kit::screens::all() {
-                if !busy(app, &monitor) {
+                if !covered(app, &monitor) {
                     settle(app, &monitor, go.clone(), is_main(app, &monitor));
                 }
             }
