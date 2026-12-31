@@ -455,10 +455,19 @@ pub fn toggle(app: &Rc<App>) {
 }
 
 pub fn clipboard(app: &Rc<App>) {
+    page(app, Mode::Clip);
+}
+
+pub fn emoji(app: &Rc<App>) {
+    page(app, Mode::Emoji);
+}
+
+/// Opens it on one of its pages, or goes to that; closes it where it's on it already.
+fn page(app: &Rc<App>, to: Mode) {
     let l = get(app);
     let open = l.0.borrow().open;
     let mode = l.0.borrow().mode;
-    if open && mode == Mode::Clip {
+    if open && mode == to {
         l.close();
         return;
     }
@@ -467,7 +476,7 @@ pub fn clipboard(app: &Rc<App>) {
     }
     let field = l.0.borrow().field.clone();
     field.set_text("");
-    l.set_mode(Mode::Clip);
+    l.set_mode(to);
 }
 
 pub fn clips_changed(app: &Rc<App>) {

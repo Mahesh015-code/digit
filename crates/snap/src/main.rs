@@ -17,6 +17,8 @@ enum Mode {
     Screen,
     Window,
     Pick,
+    /// Copies the text in an area.
+    Text,
 }
 
 fn css() -> String {
@@ -102,6 +104,10 @@ fn shoot(app: &gtk::Application, mode: Mode) {
     let app = app.clone();
     glib::spawn_future_local(async move {
         let _hold = hold;
+        if mode == Mode::Text && !out::ocr_available() {
+            out::notify("Can't read text", "Install tesseract and a language for it, such as tesseract-data-eng", None);
+            return;
+        }
         let window = (mode == Mode::Window).then(windows::focused).flatten();
         if mode == Mode::Window && window.is_none() {
             out::notify("Can't capture the focused window", "Select a region instead.", None);
@@ -123,8 +129,7 @@ fn shoot(app: &gtk::Application, mode: Mode) {
             },
         };
         match mode {
-            Mode::Region => select::open(&app, shots, false),
-            Mode::Pick => select::open(&app, shots, true),
+            Mode::Region | Mode::Pick | Mode::Text => select::open(&app, shots, mode),
             Mode::Window => {
                 if let Some((_, output, rect)) = window.filter(|w| windows::focused().as_ref() == Some(w))
                     && let Some(shot) = shots.into_iter().find(|s| s.name == output)
@@ -190,6 +195,7 @@ fn main() -> glib::ExitCode {
                 "window" | "--window" => mode = Mode::Window,
                 "region" | "--region" => mode = Mode::Region,
                 "pick" | "--pick" | "color" => mode = Mode::Pick,
+                "text" | "--text" => mode = Mode::Text,
                 "--delay" | "-d" => {
                     delay = args.get(i + 1).and_then(|d| d.parse().ok()).unwrap_or(3).min(60);
                     i += 1;

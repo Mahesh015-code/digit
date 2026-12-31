@@ -245,7 +245,7 @@ pub fn ocr(tex: &gdk::Texture, app: &gtk::Application) {
         let result = gio::spawn_blocking(move || {
             let png = tex.save_to_png_bytes();
             let langs = kit::prefs::text(&kit::prefs::read(), "snap_ocr_langs", "eng+tur");
-            read_text(&png, &langs)
+            read_text(&png, &known(&langs, &installed()))
         }).await;
         match result {
             Ok(Ok(text)) if text.is_empty() => notify("No text found", "The selection has no readable text", None),
@@ -262,6 +262,21 @@ pub fn ocr(tex: &gdk::Texture, app: &gtk::Application) {
         glib::timeout_future(std::time::Duration::from_millis(500)).await;
         drop(hold);
     });
+}
+
+/// The languages tesseract has here.
+fn installed() -> Vec<String> {
+    let Ok(out) = std::process::Command::new("tesseract").arg("--list-langs").output() else { return Vec::new() };
+    // The first line only says where they are.
+    String::from_utf8_lossy(&out.stdout).lines().skip(1).map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect()
+}
+
+/// `wanted` ("eng+tur") without the languages that aren't installed, which would make tesseract
+/// fail as a whole; with none of them here, the first that is. "osd" reads no text.
+fn known(wanted: &str, installed: &[String]) -> String {
+    let have: Vec<&str> = wanted.split('+').map(str::trim).filter(|w| installed.iter().any(|i| i == w)).collect();
+    if !have.is_empty() { return have.join("+"); }
+    installed.iter().find(|l| *l != "osd").cloned().unwrap_or_else(|| wanted.to_string())
 }
 
 fn wait_ocr(child: &mut std::process::Child, timeout: std::time::Duration) -> std::io::Result<()> {
@@ -301,6 +316,15 @@ fn read_text(png: &[u8], langs: &str) -> std::io::Result<String> {
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn text_is_read_only_in_languages_that_are_installed() {
+        let have = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(known("eng+tur", &have(&["eng", "osd"])), "eng");
+        assert_eq!(known("eng+tur", &have(&["eng", "osd", "tur"])), "eng+tur");
+        assert_eq!(known("eng+tur", &have(&["osd", "deu"])), "deu");
+        assert_eq!(known("eng+tur", &[]), "eng+tur", "tesseract says what's wrong itself");
+    }
 
     #[test]
     fn timed_out_ocr_is_killed_and_reaped() {

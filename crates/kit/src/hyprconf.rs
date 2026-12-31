@@ -84,6 +84,10 @@ fn action(b: &Bind, across: bool) -> Option<String> {
             Win::Pseudo => "hl.dsp.window.pseudo()".into(),
             Win::Maximize => "per_layout({ default = hl.dsp.window.fullscreen({ mode = 1 }), scrolling = column_maximize })".into(),
             Win::Fullscreen => "hl.dsp.window.fullscreen({ mode = 0 })".into(),
+            Win::FakeFullscreen => "hl.dsp.window.fullscreen_state({ internal = 0, client = 3, action = \"toggle\" })".into(),
+            Win::ForceQuit => exec("hyprctl kill".into()),
+            Win::Zoom(i) => format!("zoom({})", f64::from(*i) * 0.3),
+            Win::Split(i) => format!("per_layout({{ dwindle = hl.dsp.layout(\"splitratio {:+.1}\") }})", f64::from(*i) * 0.1),
             // Toward the workspaces, nothing to focus or move past means the workspace that way.
             // The window that way is found by digit, on the same workspace only: Hyprland's own
             // search goes on to a monitor that way, or to a window beside, before a workspace.
@@ -109,6 +113,7 @@ fn action(b: &Bind, across: bool) -> Option<String> {
             Win::Move(d) => scrolling(*d, format!("hl.dsp.window.move({{ direction = \"{}\" }})", d.name()), "swapcol"),
             Win::Workspace(i) => format!("hl.dsp.focus({{ workspace = {i} }})"),
             Win::ToWorkspace(i) => format!("hl.dsp.window.move({{ workspace = {i} }})"),
+            Win::SendWorkspace(i) => format!("hl.dsp.window.move({{ workspace = {i}, follow = false }})"),
             // cycle_next doesn't scroll the view, so the scrolling layout steps through columns.
             Win::StepWindow(i) => {
                 let d = if *i > 0 { keybinds::Dir::Right } else { keybinds::Dir::Left };
@@ -165,6 +170,8 @@ fn render_keybinds_with(binds: &[Bind], across: bool) -> String {
          -- In scrolling, maximize widens the column to the whole screen and back to the width it had.\n\
          local widths = {}\n\
          local function column_maximize()\n    local w = hl.get_active_window()\n    local m = hl.get_active_monitor()\n    if not w or not m then\n        return\n    end\n    local share = w.size.x / (m.width / m.scale)\n    if share < 0.9 then\n        -- Remember the width to the nearest 5%, as the window itself is a little narrower than its column.\n        widths[w.address] = string.format(\"%.2f\", math.floor(share * 20 + 0.5) / 20)\n        hl.dispatch(hl.dsp.layout(\"colresize 1.0\"))\n    else\n        local back = widths[w.address] or tostring(hl.get_config(\"scrolling.column_width\") or 0.5)\n        widths[w.address] = nil\n        hl.dispatch(hl.dsp.layout(\"colresize \" .. back))\n    end\nend\n\n\
+         -- Magnifies the screen around the pointer, from its real size up to three times that.\n\
+         local function zoom(step)\n    return function()\n        local now = tonumber(hl.get_config(\"cursor.zoom_factor\")) or 1\n        hl.config({ cursor = { zoom_factor = math.max(1, math.min(3, now + step)) } })\n    end\nend\n\n\
          -- Runs a dispatcher, or a function such as per_layout's.\n\
          local function run(action)\n    if type(action) == \"function\" then\n        action()\n    else\n        hl.dispatch(action)\n    end\nend\n\n\
          -- The special workspace shown on this monitor, such as the scratchpad, by the name\n\
@@ -856,6 +863,34 @@ mod tests {
             assert!(!supports(b));
             assert!(!crate::niriconf::supports(b));
             assert!(!rendered.contains(&format!("bind({},", lua_str(&b.keys))));
+        }
+    }
+
+    #[test]
+    fn actions_without_default_keys_do_what_they_say_on_each_compositor() {
+        let binds = keybinds::defaults();
+        for (id, hypr, niri) in [
+            ("fake-fullscreen", "hl.dsp.window.fullscreen_state({ internal = 0, client = 3, action = \"toggle\" })", Some("toggle-windowed-fullscreen;")),
+            ("force-quit", "hl.dsp.exec_cmd(\"hyprctl kill\")", None),
+            ("zoom-in", "zoom(0.3)", None),
+            ("zoom-out", "zoom(-0.3)", None),
+            ("split-wider", "per_layout({ dwindle = hl.dsp.layout(\"splitratio +0.1\") })", None),
+            ("split-narrower", "per_layout({ dwindle = hl.dsp.layout(\"splitratio -0.1\") })", None),
+            ("send-workspace-3", "hl.dsp.window.move({ workspace = 3, follow = false })", Some("move-column-to-workspace 3 focus=false;")),
+        ] {
+            let mut b = binds.iter().find(|b| b.id == id).unwrap().clone();
+            assert_eq!(b.keys, "", "{id} is on no key until it's given one");
+            assert_eq!(action(&b, false).as_deref(), Some(hypr), "{id}");
+            b.keys = "SUPER + F9".into();
+            let kdl = crate::niriconf::render_keybinds(std::slice::from_ref(&b));
+            assert_eq!(crate::niriconf::supports(&b), niri.is_some(), "{id}");
+            assert!(niri.is_none_or(|n| kdl.contains(n)), "{id}: {kdl}");
+        }
+        for (id, runs) in [("emoji", "digitctl key emoji"), ("sound", "digitctl control sound"), ("sleep", "digitctl key sleep"), ("snap-text", "digit-snap text"), ("record-area", "digitctl record area"), ("record-screen", "digitctl record screen")] {
+            let b = binds.iter().find(|b| b.id == id).unwrap();
+            assert_eq!(b.keys, "");
+            assert!(action(b, false).unwrap().contains(runs), "{id}");
+            assert!(crate::niriconf::supports(b));
         }
     }
 

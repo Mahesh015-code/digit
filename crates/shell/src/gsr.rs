@@ -446,6 +446,11 @@ pub fn stop() -> bool {
     true
 }
 
+/// Records a chosen area or the focused screen, or ends the recording that's running.
+pub fn toggle_target(app: &Rc<App>, area: bool) {
+    if status().is_none() { record_target(app, area) } else { toggle_record(app) }
+}
+
 /// Starts or stops a regular recording. With a replay buffer or stream running, the recording
 /// runs on top of it instead of starting a second capture.
 pub fn toggle_record(app: &Rc<App>) {

@@ -48,7 +48,7 @@ pub fn toggle(app: &gtk::Application) {
 
 /// Going to or moving the window to one numbered workspace, listed as one row for all.
 fn numbered(b: &Bind) -> bool {
-    matches!(b.act, Act::Window(Win::Workspace(_) | Win::ToWorkspace(_)))
+    matches!(b.act, Act::Window(Win::Workspace(_) | Win::ToWorkspace(_) | Win::SendWorkspace(_)))
 }
 
 /// The workspaces' keys as one row: the modifiers and the first to the last workspace's key.
@@ -79,7 +79,7 @@ fn groups(all: &[Bind], spaces: &keybinds::Spaces, custom: &[(String, String, St
             None => out.push(Group { name: b.group, entries: vec![entry] }),
         }
     }
-    let rows = [spaces_entry("Go to a workspace", &spaces.go, &spaces.keys), spaces_entry("Move the window to a workspace", &spaces.to, &spaces.keys)];
+    let rows = [spaces_entry("Go to a workspace", &spaces.go, &spaces.keys), spaces_entry("Move the window to a workspace", &spaces.to, &spaces.keys), spaces_entry("Send the window to a workspace and stay", &spaces.send, &spaces.keys)];
     let rows: Vec<Entry> = rows.into_iter().flatten().collect();
     if !rows.is_empty() && all.iter().any(numbered) {
         if let Some(g) = out.iter_mut().find(|g| g.name == "Workspaces") {
@@ -425,10 +425,11 @@ mod tests {
 
     #[test]
     fn workspace_keys_turned_off_leave_their_row_out() {
-        let spaces = keybinds::Spaces { to: String::new(), ..Default::default() };
+        let spaces = keybinds::Spaces { to: String::new(), send: "SUPER + ALT".into(), ..Default::default() };
         let all = vec![bind("workspace-1", "Workspaces", "SUPER + 1", Act::Window(Win::Workspace(1)))];
         let g = groups(&all, &spaces, &[], false, &|_| true);
-        assert_eq!(g[0].entries.len(), 1);
+        assert_eq!(g[0].entries.len(), 2);
+        assert_eq!(g[0].entries[1].combos, ["SUPER + ALT + 1…0"]);
         assert_eq!(spaces_entry("x", "SUPER", &["".into(), "2".into(), "".into()]).unwrap().combos, ["SUPER + 2"]);
     }
 

@@ -11,6 +11,7 @@
 //! [workspaces]                           # going to and moving windows to workspaces
 //! go = "SUPER"
 //! move = "SUPER + SHIFT"
+//! send = "SUPER + ALT"                   # moves the window and stays here; off by default
 //! keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"]
 //!
 //! [[custom]]
@@ -48,10 +49,20 @@ pub enum Win {
     Pseudo,
     Maximize,
     Fullscreen,
+    /// The app goes fullscreen inside its window, which keeps its size.
+    FakeFullscreen,
+    /// Hyprland: ends the app of the window clicked next.
+    ForceQuit,
+    /// Hyprland: magnifies the screen around the pointer, in (1) or out (-1).
+    Zoom(i8),
+    /// Hyprland: dwindle's split, wider (1) or narrower (-1).
+    Split(i8),
     Focus(Dir),
     Move(Dir),
     Workspace(u8),
     ToWorkspace(u8),
+    /// Moves the window there and stays here.
+    SendWorkspace(u8),
     /// The next (1) or previous (-1) workspace in use; past the last one, an empty one.
     StepWorkspace(i8),
     /// Moves the window to the next (1) or previous (-1) workspace, as `StepWorkspace` goes.
@@ -132,6 +143,10 @@ pub fn note(b: &Bind, across: bool) -> Option<String> {
         Act::Window(Win::Move(d)) if crosses(d, across) => Some(format!("Moves the window {}; at the edge, to the {} workspace", match d { Dir::Up => "up", Dir::Down => "down", Dir::Left => "left", Dir::Right => "right" }, side(d))),
         Act::Window(Win::StepWorkspace(1) | Win::MoveStepWorkspace(1)) => Some("The next one in use; after the last, a new empty one".into()),
         Act::Window(Win::StepWorkspace(_) | Win::MoveStepWorkspace(_)) => Some("The previous one in use".into()),
+        Act::Window(Win::FakeFullscreen) => Some("The app fills its window as if it were fullscreen".into()),
+        Act::Window(Win::ForceQuit) => Some("Click the window to end; Esc cancels".into()),
+        Act::Window(Win::Split(_)) => Some("In the dwindle layout".into()),
+        _ if matches!(b.id.as_str(), "record-area" | "record-screen") => Some("Press again to stop".into()),
         _ if b.id == "dock" => Some("Does nothing while the dock is off".into()),
         _ => None,
     }
@@ -180,6 +195,7 @@ pub fn defaults() -> Vec<Bind> {
         bind("launcher", "Shell", "Spotlight", "ALT + SPACE", ctl("key launcher"), n, false),
         bind("appgrid", "Shell", "All apps", "SUPER + A", ctl("key appgrid"), n, false),
         bind("clipboard", "Shell", "Clipboard history", "ALT + V", ctl("key clipboard"), n, false),
+        bind("emoji", "Shell", "Emoji", "", ctl("key emoji"), n, false),
         bind("control", "Shell", "Control Center", "ALT + C, XF86NotificationCenter", ctl("key control"), n, false),
         bind("gamebar", "Shell", "Game Bar", "ALT + Z", ctl("gamebar toggle"), n, false),
         bind("spaces", "Shell", "Workspaces", "SUPER + TAB", ctl("key spaces"), n, false),
@@ -197,15 +213,20 @@ pub fn defaults() -> Vec<Bind> {
         // Off until the user picks keys for them.
         bind("dnd", "Shell", "Do not disturb", "", ctl("dnd toggle"), n, false),
         bind("awake", "Shell", "Keep awake", "", ctl("awake toggle"), n, false),
+        bind("sound", "Shell", "Sound", "", ctl("control sound"), n, false),
         bind("pick", "Shell", "Color picker", "", ctl("pick"), n, false),
         bind("hide-share", "Shell", "Hide the window from screen sharing", "", ctl("key hide-share"), n, false),
         bind("lock", "Session", "Lock the screen", "SUPER + L", ctl("key lock"), n, false),
         bind("session", "Session", "Lock, sleep, restart or shut down", "SUPER + SHIFT + E", ctl("key session"), n, false),
+        bind("sleep", "Session", "Sleep", "", ctl("key sleep"), n, false),
         bind("snap", "Screenshots", "Screenshot of an area", "PRINT, SUPER + SHIFT + S", run("digit-snap"), n, false),
         bind("snap-screen", "Screenshots", "Screenshot of the screen", "CTRL + PRINT", run("digit-snap screen"), n, false),
         bind("snap-window", "Screenshots", "Screenshot of a window", "ALT + PRINT", run("digit-snap window"), n, false),
         bind("snap-delay", "Screenshots", "Screenshot after 3 seconds", "SHIFT + PRINT", run("digit-snap --delay 3"), n, false),
+        bind("snap-text", "Screenshots", "Copy text from the screen", "", run("digit-snap text"), n, false),
         bind("record", "Recording", "Start or stop recording", "SUPER + ALT + R", ctl("record toggle"), n, false),
+        bind("record-area", "Recording", "Record an area", "", ctl("record area"), n, false),
+        bind("record-screen", "Recording", "Record the screen", "", ctl("record screen"), n, false),
         bind("record-pause", "Recording", "Pause or resume recording", "", ctl("record pause"), n, false),
         bind("replay", "Recording", "Instant replay on or off", "", ctl("record replay toggle"), n, false),
         bind("replay-save", "Recording", "Save the instant replay", "SUPER + ALT + SHIFT + R", ctl("record replay-save"), n, false),
@@ -224,6 +245,12 @@ pub fn defaults() -> Vec<Bind> {
         bind("pseudo", "Windows", "Pseudotile the window", "SUPER + SHIFT + V", Act::Window(Win::Pseudo), n, true),
         bind("maximize", "Windows", "Maximize", "SUPER + F", Act::Window(Win::Maximize), n, true),
         bind("fullscreen", "Windows", "Fullscreen", "SUPER + SHIFT + F", Act::Window(Win::Fullscreen), n, true),
+        bind("fake-fullscreen", "Windows", "Fullscreen inside the window", "", Act::Window(Win::FakeFullscreen), n, true),
+        bind("force-quit", "Windows", "Force quit a window", "", Act::Window(Win::ForceQuit), n, true),
+        bind("split-narrower", "Windows", "Narrower split", "", Act::Window(Win::Split(-1)), Opts { repeating: true, ..n }, true),
+        bind("split-wider", "Windows", "Wider split", "", Act::Window(Win::Split(1)), Opts { repeating: true, ..n }, true),
+        bind("zoom-in", "Windows", "Zoom in", "", Act::Window(Win::Zoom(1)), Opts { repeating: true, ..n }, true),
+        bind("zoom-out", "Windows", "Zoom out", "", Act::Window(Win::Zoom(-1)), Opts { repeating: true, ..n }, true),
         bind("drag", "Windows", "Move a window with the mouse", "SUPER + mouse:272", Act::Window(Win::Drag), MOUSE, true),
         bind("resize", "Windows", "Resize a window with the mouse", "SUPER + mouse:273", Act::Window(Win::Resize), MOUSE, true),
         bind("pin", "Windows", "Keep a floating window on every workspace", "SUPER + P", Act::Window(Win::Pin), n, true),
@@ -257,11 +284,12 @@ pub fn defaults() -> Vec<Bind> {
     }
     out.push(bind("hypr-monitor-next", "Windows", "Move window to the next monitor", "SUPER + ALT + PERIOD", Act::Window(Win::ToMonitor(1)), n, true));
     out.push(bind("hypr-monitor-prev", "Windows", "Move window to the previous monitor", "SUPER + ALT + COMMA", Act::Window(Win::ToMonitor(-1)), n, true));
-    // Settings shows these as two modifiers and a key per workspace (see [`Spaces`]).
+    // Settings shows these as three modifiers and a key per workspace (see [`Spaces`]).
     let spaces = Spaces::default();
     for i in 1..=SPACES as u8 {
         out.push(bind(&format!("workspace-{i}"), "Workspaces", &format!("Go to workspace {i}"), &spaces.go_keys(i), Act::Window(Win::Workspace(i)), n, true));
         out.push(bind(&format!("to-workspace-{i}"), "Workspaces", &format!("Move window to workspace {i}"), &spaces.move_keys(i), Act::Window(Win::ToWorkspace(i)), n, true));
+        out.push(bind(&format!("send-workspace-{i}"), "Workspaces", &format!("Send window to workspace {i} and stay"), &spaces.send_keys(i), Act::Window(Win::SendWorkspace(i)), n, true));
     }
     // Keep each group together (lists show one heading per group), in the order groups first appear.
     let mut order: Vec<&'static str> = Vec::new();
@@ -333,18 +361,19 @@ const JOINED: [(&str, &str, usize); 2] = [("snap-area", "snap", 1), ("pause", "p
 /// How many workspaces have shortcuts.
 pub const SPACES: usize = 10;
 
-/// Workspace shortcuts: a modifier to go to a workspace, one to move the window there, and each
-/// workspace's own key (keybinds.toml's [workspaces]).
+/// Workspace shortcuts: a modifier to go to a workspace, one to move the window there, one to
+/// send it there and stay, and each workspace's own key (keybinds.toml's [workspaces]).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Spaces {
     pub go: String,
     pub to: String,
+    pub send: String,
     pub keys: [String; SPACES],
 }
 
 impl Default for Spaces {
     fn default() -> Self {
-        Self { go: "SUPER".into(), to: "SUPER + SHIFT".into(), keys: std::array::from_fn(|i| ((i + 1) % 10).to_string()) }
+        Self { go: "SUPER".into(), to: "SUPER + SHIFT".into(), send: String::new(), keys: std::array::from_fn(|i| ((i + 1) % 10).to_string()) }
     }
 }
 
@@ -355,6 +384,7 @@ impl Spaces {
         let text = |k: &str| w.get(k).and_then(|v| v.as_str()).map(|v| v.trim().to_string());
         if let Some(go) = text("go") { s.go = go; }
         if let Some(to) = text("move") { s.to = to; }
+        if let Some(send) = text("send") { s.send = send; }
         if let Some(keys) = w.get("keys").and_then(|v| v.as_array()) {
             for (slot, k) in s.keys.iter_mut().zip(keys) {
                 if let Some(k) = k.as_str() { *slot = k.trim().to_string(); }
@@ -376,6 +406,11 @@ impl Spaces {
     pub fn move_keys(&self, i: u8) -> String {
         self.keys.get(usize::from(i).wrapping_sub(1)).map_or(String::new(), |k| Self::join(&self.to, k))
     }
+
+    /// The keys that send the window to workspace `i` (1-based) and stay here; empty when off.
+    pub fn send_keys(&self, i: u8) -> String {
+        self.keys.get(usize::from(i).wrapping_sub(1)).map_or(String::new(), |k| Self::join(&self.send, k))
+    }
 }
 
 /// The workspace shortcuts in effect.
@@ -392,6 +427,7 @@ pub fn set_spaces(s: &Spaces) -> Result<(), String> {
         let mut w = toml::Table::new();
         w.insert("go".into(), toml::Value::String(s.go.clone()));
         w.insert("move".into(), toml::Value::String(s.to.clone()));
+        if !s.send.is_empty() { w.insert("send".into(), toml::Value::String(s.send.clone())); }
         w.insert("keys".into(), toml::Value::Array(s.keys.iter().map(|k| toml::Value::String(k.clone())).collect()));
         t.insert("workspaces".into(), toml::Value::Table(w));
     }
@@ -402,9 +438,9 @@ pub fn set_spaces(s: &Spaces) -> Result<(), String> {
     save(&t)
 }
 
-/// Whether `id` is one of the go-to or move-to workspace shortcuts.
+/// Whether `id` is one of the numbered workspaces' shortcuts.
 fn is_space(id: &str) -> bool {
-    id.strip_prefix("to-").unwrap_or(id).strip_prefix("workspace-").is_some_and(|n| n.parse::<u8>().is_ok())
+    id.strip_prefix("to-").or_else(|| id.strip_prefix("send-")).unwrap_or(id).strip_prefix("workspace-").is_some_and(|n| n.parse::<u8>().is_ok())
 }
 
 /// Keys saved for a shortcut: one combination as a string, several as a list.
@@ -427,6 +463,7 @@ fn with_overrides(t: &toml::Table, across: bool) -> Vec<Bind> {
             match b.act {
                 Act::Window(Win::Workspace(i)) => b.keys = spaces.go_keys(i),
                 Act::Window(Win::ToWorkspace(i)) => b.keys = spaces.move_keys(i),
+                Act::Window(Win::SendWorkspace(i)) => b.keys = spaces.send_keys(i),
                 Act::Window(Win::Focus(d)) => b.label = directed("Focus", d, across),
                 Act::Window(Win::Move(d)) => b.label = directed("Move window", d, across),
                 _ => {}
@@ -883,14 +920,16 @@ mod tests {
         let binds = defaults();
         assert_eq!(binds.iter().find(|b| b.id == "workspace-3").unwrap().keys, "SUPER + 3");
         assert_eq!(binds.iter().find(|b| b.id == "to-workspace-10").unwrap().keys, "SUPER + SHIFT + 0");
-        let t: toml::Table = "[workspaces]\ngo = 'ALT'\nmove = ''\nkeys = ['Q', '', 'E']\n[keys]\nworkspace-1 = 'F1'".parse().unwrap();
+        let t: toml::Table = "[workspaces]\ngo = 'ALT'\nmove = ''\nsend = 'SUPER + ALT'\nkeys = ['Q', '', 'E']\n[keys]\nworkspace-1 = 'F1'".parse().unwrap();
         let got = with_overrides(&t, false);
         let keys = |id: &str| got.iter().find(|b| b.id == id).unwrap().keys.clone();
         assert_eq!(keys("workspace-1"), "ALT + Q");
         assert_eq!(keys("workspace-2"), "");
         assert_eq!(keys("workspace-4"), "ALT + 4");
         assert_eq!(keys("to-workspace-1"), "");
-        for (id, space) in [("workspace-1", true), ("to-workspace-10", true), ("workspace-next", false), ("workspace-layout", false), ("to-scratchpad", false)] {
+        assert_eq!(keys("send-workspace-3"), "SUPER + ALT + E");
+        assert_eq!(d.send_keys(1), "", "off until it's chosen");
+        for (id, space) in [("workspace-1", true), ("to-workspace-10", true), ("send-workspace-3", true), ("workspace-next", false), ("workspace-layout", false), ("to-scratchpad", false)] {
             assert_eq!(is_space(id), space, "{id}");
         }
     }
@@ -917,6 +956,7 @@ mod tests {
             assert!(!changed("workspace-1"));
             let mut s = spaces();
             s.go = "ALT".into();
+            s.send = "SUPER + ALT".into();
             set_spaces(&s).unwrap();
             assert!(changed("workspace-1") && changed("to-workspace-5"));
             assert!(!overrides()["keys"].as_table().unwrap().contains_key("workspace-2"));

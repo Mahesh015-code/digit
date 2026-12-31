@@ -93,7 +93,7 @@ fn key_button(keys: &str) -> gtk::Button {
 
 /// Going to or moving the window to one numbered workspace, which [`spaces_rows`] sets for all.
 fn numbered(b: &Bind) -> bool {
-    matches!(b.act, keybinds::Act::Window(keybinds::Win::Workspace(_) | keybinds::Win::ToWorkspace(_)))
+    matches!(b.act, keybinds::Act::Window(keybinds::Win::Workspace(_) | keybinds::Win::ToWorkspace(_) | keybinds::Win::SendWorkspace(_)))
 }
 
 /// A shortcut with each of its key combinations, + to add another, and back to the default.
@@ -236,7 +236,7 @@ fn spaces_clash(next: &keybinds::Spaces) -> Option<String> {
     let live: Vec<Bind> = kit::setup::shortcuts().into_iter().filter(|b| !numbered(b)).collect();
     let mut mine: Vec<String> = Vec::new();
     for i in 1..=keybinds::SPACES as u8 {
-        for keys in [next.go_keys(i), next.move_keys(i)] {
+        for keys in [next.go_keys(i), next.move_keys(i), next.send_keys(i)] {
             if keys.is_empty() { continue; }
             let k = keybinds::normalize(&keys);
             if mine.contains(&k) {
@@ -291,6 +291,7 @@ fn spaces_rows(card: &gtk::Box) {
     let now = keybinds::spaces();
     modifier_row(card, "Go to a workspace", "Held with the workspace's key", &now.go, |s, m| s.go = m);
     modifier_row(card, "Move the window to a workspace", "Held with the workspace's key", &now.to, |s, m| s.to = m);
+    modifier_row(card, "Send the window to a workspace", "Like moving it, but you stay where you are", &now.send, |s, m| s.send = m);
     let (row, end) = ui::row(None, "Workspace keys", "Pick a workspace, then click its key to change it");
     let names: Vec<String> = (1..=keybinds::SPACES).map(|i| format!("Workspace {i}")).collect();
     let refs: Vec<&str> = names.iter().map(String::as_str).collect();

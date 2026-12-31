@@ -88,6 +88,8 @@ pub struct Overlay {
     prefs: out::Prefs,
     closed: Cell<bool>,
     pick: bool,
+    /// Reads the text of what's selected at once, without the bar.
+    text: bool,
 }
 
 thread_local! {
@@ -164,12 +166,14 @@ fn place(bar_size: (f64, f64), selection: Rect, monitor_size: (f64, f64)) -> (f6
     (clamp(x + (w - bw) / 2.0, bw, mw), clamp(by, bh, mh))
 }
 
+const TEXT: &str = "Drag over text to copy it  ·  Click a window, or Space for the whole screen  ·  Esc cancels";
 const PICK: &str = "Click to copy a color  ·  Enter picks under the pointer  ·  Esc cancels";
 
-pub fn open(app: &gtk::Application, shots: Vec<Shot>, pick: bool) {
+pub fn open(app: &gtk::Application, shots: Vec<Shot>, mode: crate::Mode) {
+    let (pick, text) = (mode == crate::Mode::Pick, mode == crate::Mode::Text);
     let rects = if pick { vec![Vec::new(); shots.len()] } else { crate::windows::rects(&shots) };
     let prefs = out::prefs();
-    let ov = Rc::new(Overlay { app: app.clone(), screens: RefCell::new(Vec::new()), sel: Cell::new(None), drag: Cell::new(None), hover: Cell::new(None), prefs, closed: Cell::new(false), pick });
+    let ov = Rc::new(Overlay { app: app.clone(), screens: RefCell::new(Vec::new()), sel: Cell::new(None), drag: Cell::new(None), hover: Cell::new(None), prefs, closed: Cell::new(false), pick, text });
     let mut screens = Vec::new();
     let names: Vec<String> = shots.iter().map(|s| s.name.clone()).collect();
     let sizes: Vec<(f64, f64)> = shots.iter().map(|s| (s.w as f64, s.h as f64)).collect();
@@ -249,7 +253,7 @@ pub fn open(app: &gtk::Application, shots: Vec<Shot>, pick: bool) {
             let (x, y) = place((bw as f64, bh as f64), r, (layer.width() as f64, layer.height() as f64));
             Some(gdk::Rectangle::new(x.round() as i32, y.round() as i32, bw, bh))
         });
-        let hint = kit::ui::text(if pick { PICK } else { HINT }, "snaphint");
+        let hint = kit::ui::text(if pick { PICK } else if text { TEXT } else { HINT }, "snaphint");
         hint.set_halign(gtk::Align::Center);
         hint.set_valign(gtk::Align::End);
         hint.set_margin_bottom(40);
@@ -546,6 +550,10 @@ impl Overlay {
     }
 
     fn show_bar(&self) {
+        if self.text {
+            self.act(Act::Text);
+            return;
+        }
         let Some(i) = self.bar_screen() else { return };
         let s = self.screens.borrow();
         for (k, sc) in s.iter().enumerate() {
@@ -557,6 +565,7 @@ impl Overlay {
     }
 
     fn default_act(&self) -> Act {
+        if self.text { return Act::Text; }
         match self.prefs.after.as_str() {
             "save" => Act::Save,
             "edit" => Act::Edit,

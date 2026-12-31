@@ -94,6 +94,7 @@ fn action(b: &Bind) -> Option<String> {
             Win::Float => "toggle-window-floating;".into(),
             Win::Maximize => "maximize-column;".into(),
             Win::Fullscreen => "fullscreen-window;".into(),
+            Win::FakeFullscreen => "toggle-windowed-fullscreen;".into(),
             Win::Focus(Dir::Left) => "focus-column-or-monitor-left;".into(),
             Win::Focus(Dir::Right) => "focus-column-or-monitor-right;".into(),
             Win::Focus(Dir::Up) => "focus-window-or-workspace-up;".into(),
@@ -111,6 +112,7 @@ fn action(b: &Bind) -> Option<String> {
             Win::Grow(Dir::Down) => "set-window-height \"+10%\";".into(),
             Win::Workspace(i) => format!("focus-workspace {i};"),
             Win::ToWorkspace(i) => format!("move-column-to-workspace {i};"),
+            Win::SendWorkspace(i) => format!("move-column-to-workspace {i} focus=false;"),
             Win::StepWorkspace(i) if *i > 0 => "focus-workspace-down;".into(),
             Win::StepWorkspace(_) => "focus-workspace-up;".into(),
             Win::MoveStepWorkspace(i) if *i > 0 => "move-column-to-workspace-down;".into(),
@@ -120,8 +122,8 @@ fn action(b: &Bind) -> Option<String> {
             Win::Overview => "toggle-overview;".into(),
             Win::Center => "center-column;".into(),
             // Moving and resizing with Super and the mouse is built into niri; it has no pinned
-            // windows, minimization, pseudotiling or scratchpad.
-            Win::Drag | Win::Resize | Win::Snap(_) | Win::ToMonitor(_) | Win::Pin | Win::Minimize | Win::Pseudo | Win::Scratchpad | Win::ToScratchpad => return None,
+            // windows, minimization, pseudotiling, scratchpad, magnifier or click to force quit.
+            Win::Drag | Win::Resize | Win::Snap(_) | Win::ToMonitor(_) | Win::Pin | Win::Minimize | Win::Pseudo | Win::Scratchpad | Win::ToScratchpad | Win::ForceQuit | Win::Zoom(_) | Win::Split(_) => return None,
         },
     })
 }
