@@ -161,6 +161,7 @@ pub struct Prefs {
     pub spaces_hover: bool,
     pub overview: Overview,
     pub spotlight_open: Opening,
+    pub clock_hours: kit::clock::Hours,
     pub control_close: String,
     pub calendar_close: String,
 }
@@ -340,6 +341,7 @@ impl From<&Config> for Prefs {
                 count: space_count(c.spaces_count),
             },
             spotlight_open: Opening::read(&c.spotlight_open),
+            clock_hours: kit::clock::Hours::read(&c.clock_hours),
             control_close: c.control_close.clone(),
             calendar_close: c.calendar_close.clone(),
         }

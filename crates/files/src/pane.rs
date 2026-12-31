@@ -176,14 +176,11 @@ pub fn size_text(bytes: u64) -> String {
 pub fn when(t: &glib::DateTime) -> String {
     let Ok(now) = glib::DateTime::now_local() else { return String::new() };
     let Ok(t) = t.to_local() else { return String::new() };
-    let fmt = if t.ymd() == now.ymd() {
-        "Today %H:%M"
-    } else if t.year() == now.year() {
-        "%e %b %H:%M"
-    } else {
-        "%e %b %Y"
-    };
-    t.format(fmt).map(|s| s.trim().to_string()).unwrap_or_default()
+    if t.ymd() == now.ymd() {
+        return format!("Today {}", kit::clock::time(&t));
+    }
+    let day = |fmt: &str| t.format(fmt).map(|s| s.trim().to_string()).unwrap_or_default();
+    if t.year() == now.year() { format!("{} {}", day("%e %b"), kit::clock::time(&t)) } else { day("%e %b %Y") }
 }
 
 fn key(info: &gio::FileInfo) -> String {

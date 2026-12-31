@@ -281,9 +281,7 @@ pub fn apply(app: &Rc<App>) {
 #[allow(clippy::too_many_arguments)]
 fn rolled(s: &gtk::Snapshot, p: &Paint, cfg: &crate::config::Config, (from, to): (&str, &str), e: f64, ink: kit::palette::Rgb, (x0, top, w): (f64, f64, f64), align: pango::Alignment) {
     let face = Face::Text(330);
-    let same = from.chars().zip(to.chars()).take_while(|(a, b)| a == b).count();
-    let cut = |t: &str| t.char_indices().nth(same).map_or(t.len(), |(i, _)| i);
-    let (head, gone, come) = (&to[..cut(to)], &from[cut(from)..], &to[cut(to)..]);
+    let (head, gone, come, foot) = parts(from, to);
     let start = |t: &str| if align == pango::Alignment::Center { x0 + (w - draw::width(p, cfg, t, 96.0, face)) / 2.0 } else { x0 };
     let x = start(from) + (start(to) - start(from)) * e;
     let tail = x + if head.is_empty() { 0.0 } else { draw::width(p, cfg, head, 96.0, face) };
@@ -299,6 +297,20 @@ fn rolled(s: &gtk::Snapshot, p: &Paint, cfg: &crate::config::Config, (from, to):
     draw::text(s, p, cfg, come, 96.0, face, ink, tail, mid + reach * (1.0 - e), w, left);
     s.pop();
     s.pop();
+    if !foot.is_empty() {
+        let end = |t: &str| draw::width(p, cfg, t, 96.0, face);
+        draw::text(s, p, cfg, foot, 96.0, face, ink, tail + end(gone) + (end(come) - end(gone)) * e, mid, w, left);
+    }
+}
+
+/// What `from` and `to` begin with alike, what changes from one to the other, and the AM or PM
+/// both end with.
+fn parts<'a>(from: &'a str, to: &'a str) -> (&'a str, &'a str, &'a str, &'a str) {
+    let foot = to.find(' ').map(|i| &to[i..]).filter(|f| from.ends_with(f)).unwrap_or("");
+    let (from, to) = (&from[..from.len() - foot.len()], &to[..to.len() - foot.len()]);
+    let same = from.chars().zip(to.chars()).take_while(|(a, b)| a == b).count();
+    let cut = |t: &str| t.char_indices().nth(same).map_or(t.len(), |(i, _)| i);
+    (&to[..cut(to)], &from[cut(from)..], &to[cut(to)..], foot)
 }
 
 /// `roll`: the time's digits as they roll in.
@@ -308,7 +320,7 @@ fn draw_desk(s: &gtk::Snapshot, p: &Paint, app: &App, output: &str, center: bool
     let look = crate::deskcards::look(app, output, true, app.prefs.borrow().desktop_clock_bg, "clock");
     let ink = look.ink;
     let dt = glib::DateTime::now_local().ok();
-    let time = dt.as_ref().and_then(|d| d.format(&cfg.clock).ok()).map(|s| s.to_string()).unwrap_or_default();
+    let time = kit::clock::now(&cfg.clock);
     let date = dt.as_ref().and_then(|d| d.format("%A, %-d %B").ok()).map(|s| s.to_string()).unwrap_or_default();
     let wx = app.weather.borrow().clone().filter(|_| weather_on);
     let line = wx.as_ref().map(|wx| format!("{}°  {}  ·  H {}°  L {}°", wx.temp.round(), crate::weather::describe(wx.code), wx.hi.round(), wx.lo.round()));
@@ -359,6 +371,15 @@ fn draw_desk(s: &gtk::Snapshot, p: &Paint, app: &App, output: &str, center: bool
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_digits_that_change_roll_and_not_the_pm_behind_them() {
+        assert_eq!(parts("19:16", "19:17"), ("19:1", "6", "7", ""));
+        assert_eq!(parts("7:16 PM", "7:17 PM"), ("7:1", "6", "7", " PM"));
+        assert_eq!(parts("9:59 AM", "10:00 AM"), ("", "9:59", "10:00", " AM"));
+        assert_eq!(parts("11:59 AM", "12:00 PM"), ("1", "1:59 AM", "2:00 PM", ""));
+        assert_eq!(parts("19:16", "7:16 PM"), ("", "19:16", "7:16 PM", ""));
+    }
 
     #[test]
     fn the_time_rolls_only_when_it_changes_and_only_with_animations_on() {

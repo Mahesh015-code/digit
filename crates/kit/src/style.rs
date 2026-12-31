@@ -214,6 +214,7 @@ fn live_at(display: &gtk::gdk::Display, build: fn() -> String, changed: fn(), pr
     let reload: Rc<dyn Fn()> = Rc::new(move || {
         crate::effects::invalidate();
         crate::motion::refresh();
+        crate::clock::refresh();
         refresh_glyphs();
         crate::appearance::apply_gtk();
         let css = build();

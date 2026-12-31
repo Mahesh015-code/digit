@@ -114,6 +114,8 @@ pub struct Config {
     /// logo "switch" (while switching) or "always".
     pub menubar_spaces: String,
     pub notch_call: String,
+    /// How times are written: "24", "12" or "12-ampm". `clock` is the clock's own with 24 hours.
+    pub clock_hours: String,
     pub call_apps: Vec<String>,
     /// Which media players the notch shows (see `crate::players`).
     pub media_filter: String,
@@ -298,6 +300,7 @@ impl Default for Config {
             menubar_solid: false,
             menubar_spaces: "notch".into(),
             notch_call: "voice".into(),
+            clock_hours: "24".into(),
             call_apps: Vec::new(),
             media_filter: "off".into(),
             media_blocked: Vec::new(),

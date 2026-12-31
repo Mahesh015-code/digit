@@ -222,16 +222,13 @@ pub(crate) fn line(s: &gtk::Snapshot, run: &[Mark], x_at: &impl Fn(f64) -> f64, 
     }
 }
 
-/// Labels on the clock every `step` seconds between `from` and `to` (Unix seconds), as `format`
-/// writes the time ("%H:%M").
-pub(crate) fn clock_ticks(from: i64, to: i64, step: i64, format: &str) -> Vec<(f64, String)> {
+/// Labels on the clock every `step` seconds between `from` and `to` (Unix seconds).
+pub(crate) fn clock_ticks(from: i64, to: i64, step: i64) -> Vec<(f64, String)> {
     let offset = glib::DateTime::from_unix_local(from).map(|d| d.utc_offset().as_seconds()).unwrap_or(0);
     let mut at = (from + offset).div_euclid(step) * step + step - offset;
     let mut out = Vec::new();
     while at < to {
-        if let Ok(label) = glib::DateTime::from_unix_local(at).and_then(|d| d.format(format)) {
-            out.push((at as f64, label.to_string()));
-        }
+        out.push((at as f64, kit::clock::at(at)));
         at += step;
     }
     out
@@ -250,11 +247,12 @@ mod tests {
 
     #[test]
     fn clock_ticks_fall_on_whole_steps_of_the_local_clock() {
+        kit::clock::set(kit::clock::Hours::Day);
         let to = 1_796_569_856;
-        let ticks = clock_ticks(to - 86_400, to, 6 * 3600, "%H:%M");
+        let ticks = clock_ticks(to - 86_400, to, 6 * 3600);
         assert!((3..=4).contains(&ticks.len()), "{ticks:?}");
         assert!(ticks.iter().all(|(_, label)| ["00:00", "06:00", "12:00", "18:00"].contains(&label.as_str())), "{ticks:?}");
-        let minutes = clock_ticks(to - 600, to, 120, "%H:%M");
+        let minutes = clock_ticks(to - 600, to, 120);
         assert_eq!(minutes.len(), 5, "{minutes:?}");
         assert!(minutes.iter().all(|(_, label)| label.ends_with(['0', '2', '4', '6', '8'])));
     }

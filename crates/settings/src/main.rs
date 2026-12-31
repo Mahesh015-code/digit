@@ -430,6 +430,7 @@ fn watch(window: &gtk::ApplicationWindow) {
             pending.set(false);
             if !prefs::ours() {
                 kit::motion::refresh();
+                kit::clock::refresh();
                 kit::effects::invalidate();
                 // Pages made of settings show the new values; the others don't read config.toml.
                 let visible = SHELL.with(|s| s.borrow().as_ref().map(|s| s.current.borrow().clone())).unwrap_or_default();

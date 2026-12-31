@@ -74,6 +74,7 @@ fn row_words(title: &str) -> &'static str {
         "Apps button" => "launcher app grid",
         "Window placement" => "free floating tiled columns drag maximize half snap",
         "Window layouts" => "halves thirds corners snap",
+        "Time format" => "clock 12 24 hour am pm",
         "Call activity" => "live pill voice discord",
         "Block idle microphone" => "mute privacy listening call mic",
         "Open on hover" => "expand notch pointer",

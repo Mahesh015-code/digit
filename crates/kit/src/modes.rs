@@ -72,7 +72,7 @@ impl Triggers {
 impl Triggers {
     /// What turns the mode on, in a few words: "Weekdays 09:00–17:00 · On Office".
     pub fn summary(&self) -> Option<String> {
-        let clock = |m: u16| format!("{:02}:{:02}", m / 60, m % 60);
+        let clock = |m: u16| crate::clock::minute(m.into());
         let mut parts = Vec::new();
         if let Some((from, to)) = self.hours {
             parts.push(format!("{} {}\u{2013}{}", if self.weekdays { "Weekdays" } else { "Daily" }, clock(from), clock(to)));
@@ -373,6 +373,7 @@ mod tests {
         let mut modes = Modes::default();
         assert_eq!(modes.add(), "New mode");
         assert_eq!(modes.add(), "New mode 2");
+        crate::clock::set(crate::clock::Hours::Day);
         let mut t = Triggers { hours: Some((540, 1020)), weekdays: true, ..Default::default() };
         assert_eq!(t.summary().as_deref(), Some("Weekdays 09:00\u{2013}17:00"));
         t.wifi = "Office".into();

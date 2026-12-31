@@ -403,7 +403,7 @@ pub fn preview(app: &Rc<App>, output: Option<&str>) {
 fn start_clock() {
     let last = Rc::new(RefCell::new(String::new()));
     let id = glib::timeout_add_seconds_local(1, move || {
-        let now = glib::DateTime::now_local().ok().and_then(|d| d.format("%H:%M").ok()).map(|s| s.to_string()).unwrap_or_default();
+        let now = kit::clock::now("%H:%M");
         if *last.borrow() != now {
             *last.borrow_mut() = now;
             STATE.with(|s| {

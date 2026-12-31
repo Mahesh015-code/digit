@@ -67,7 +67,7 @@ pub fn at(start: i64) -> Vec<Event> {
 }
 
 pub fn clock(at: i64) -> String {
-    glib::DateTime::from_unix_local(at).ok().and_then(|d| d.format("%H:%M").ok()).map(|s| s.to_string()).unwrap_or_default()
+    kit::clock::at(at)
 }
 
 fn stale(now: i64, loaded: Option<i64>) -> bool {

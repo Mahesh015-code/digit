@@ -223,7 +223,7 @@ fn wallpaper(s: &gtk::Snapshot, (tex, rect): &(gdk::Texture, graphene::Rect), fu
 }
 
 fn time(app: &App) -> String {
-    glib::DateTime::now_local().ok().and_then(|d| d.format(&app.cfg.clock).ok()).map(|s| s.to_string()).unwrap_or_default()
+    kit::clock::now(&app.cfg.clock)
 }
 
 /// The notch at rest around the time alone.

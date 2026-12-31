@@ -128,8 +128,11 @@ fn fill(state: &Rc<State>) {
 fn describe(modes: &Modes, m: &Mode) -> String {
     let mut parts = Vec::new();
     if modes.current() == Some(m) {
-        let until = modes.until.and_then(|t| glib::DateTime::from_unix_local(t).ok()).and_then(|t| t.format("On until %H:%M").ok());
-        parts.push(until.map_or_else(|| if modes.automatic { "On automatically".into() } else { "On".into() }, String::from));
+        parts.push(match modes.until {
+            Some(t) => format!("On until {}", kit::clock::at(t)),
+            None if modes.automatic => "On automatically".into(),
+            None => "On".into(),
+        });
     } else if let Some(rules) = m.triggers.summary() {
         parts.push(rules);
     }
@@ -559,6 +562,7 @@ mod tests {
 
     #[test]
     fn a_folded_mode_says_when_it_runs_and_what_it_changes() {
+        kit::clock::set(kit::clock::Hours::Day);
         let mut modes = Modes::default();
         let blank = Mode { name: "Blank".into(), ..Default::default() };
         assert_eq!(describe(&modes, &blank), "Changes nothing yet");

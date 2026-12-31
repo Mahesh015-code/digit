@@ -444,19 +444,22 @@ impl App {
         glib::monotonic_time()
     }
 
-    fn tick_clock(self: &Rc<Self>) {
-        crate::modes::changed();
-        let now = glib::DateTime::now_local().ok();
-        let fmt = |f: &str| now.as_ref().and_then(|d| d.format(f).ok()).map(|s| s.to_string()).unwrap_or_default();
-        let clock = fmt(&self.cfg.clock);
-        let date = fmt(&self.cfg.date);
+    /// The time and date, wherever they show.
+    fn tell_time(&self) {
+        let clock = kit::clock::now(&self.cfg.clock);
+        let date = glib::DateTime::now_local().and_then(|d| d.format(&self.cfg.date)).map(|s| s.to_string()).unwrap_or_default();
         let changed = *self.clock.borrow() != clock || *self.date.borrow() != date;
         *self.clock.borrow_mut() = clock;
         *self.date.borrow_mut() = date;
         if changed {
             self.changed();
         }
-        let into = now.map(|d| d.seconds() % 60.0).unwrap_or(0.0);
+    }
+
+    fn tick_clock(self: &Rc<Self>) {
+        crate::modes::changed();
+        self.tell_time();
+        let into = glib::DateTime::now_local().map(|d| d.seconds() % 60.0).unwrap_or(0.0);
         let wait = ((60.0 - into) * 1000.0).max(50.0) as u64 + 15;
         let weak = Rc::downgrade(self);
         glib::timeout_add_local_once(Duration::from_millis(wait), move || {
@@ -703,6 +706,12 @@ impl App {
         }
         kit::appearance::apply_gtk();
         kit::motion::refresh();
+        if before.clock_hours != next.clock_hours {
+            kit::clock::set(next.clock_hours);
+            self.tell_time();
+            crate::desk::changed(self);
+            self.redraw();
+        }
         let motion = kit::motion::reduced();
         let motion_changed = self.motion_reduced.replace(motion) != motion;
         kit::effects::invalidate();

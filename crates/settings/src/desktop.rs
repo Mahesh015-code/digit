@@ -36,6 +36,8 @@ pub(crate) fn save_many(values: &[(&str, toml::Value)]) -> bool {
         kit::effects::invalidate();
         // Rebuild after the switch callback finishes; cached child pages must also be dropped.
         glib::idle_add_local_once(crate::reload_reductions);
+    } else if values.iter().any(|(key, _)| *key == kit::clock::KEY) {
+        kit::clock::refresh();
     } else if values.iter().any(|(key, _)| Part::ALL.iter().any(|p| p.key() == *key)) {
         kit::motion::refresh();
     } else if values.iter().any(|(key, _)| *key == "compositor_motion" || *key == "intro") {
@@ -1265,6 +1267,7 @@ fn notch(body: &gtk::Box, t: &toml::Table) {
         refresh_controlled();
         ok
     });
+    choice(&notch, "schedule", "Time format", "The clock, and everywhere else a time shows", kit::clock::KEY, &[("24", "24-hour"), ("12", "12-hour"), ("12-ampm", "12-hour with AM/PM")], &prefs::get_str(t, kit::clock::KEY, "24"));
     choice(&notch, "call", "Call activity", "A timer and waveform while an app uses the microphone", "notch_call", &[("voice", "Voice and video apps"), ("any", "Any app using the microphone"), ("off", "Off")], &prefs::get_str(&t, "notch_call", "voice"));
     let (row, end) = ui::row(Some("dashboard_customize"), "Notch layout", "Buttons, sections and tabs, and their order");
     let edit = ui::button("Edit…", "");
