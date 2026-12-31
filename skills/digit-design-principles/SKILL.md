@@ -99,6 +99,7 @@ Use `kit::motion::{Tween, Curve}`; drive animations from the frame clock (`add_t
 - **Answer on the first frame.** What opens on hover shows it at once (the island swells), then opens after a short rest (island 90 ms, dock edge 60 ms). Never wait first and move later.
 - **Content comes with its shape.** It's laid out in full from the start, and the growing shape uncovers it; don't hold it back until the shape is there.
 - **Sizes and floating things may go too far; what touches a screen edge may not** — it would come off the edge. Those use `SETTLE`.
+- **What opens from the island flies out of it.** Spotlight and the overview leave its real shape and go back into it with `crate::fly` (out `morph()`, back 300 ms without overshoot); their shadow and content come near the end. Don't give such a panel an entrance of its own.
 - **The dock doesn't bounce.** It answers as fast as the island, but comes out and lets go of its icons with `EMPHASIZED_DECEL` (360 and 280 ms).
 - Ask for springs through `morph()`, `bounce()` or `springy(curve)`, so the Bounce switch and Reduce motion hold.
 - Panels that close on "leave" wait ~350 ms after the pointer leaves; the island 220 ms, the dock 300 ms.

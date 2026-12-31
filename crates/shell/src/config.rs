@@ -160,6 +160,7 @@ pub struct Prefs {
     pub space_glide: crate::strip::Glide,
     pub spaces_hover: bool,
     pub overview: Overview,
+    pub spotlight_open: Opening,
     pub control_close: String,
     pub calendar_close: String,
 }
@@ -183,6 +184,7 @@ pub enum Windows {
     Icons,
 }
 
+/// How Spotlight and the overview open: out of the island, in their place, or at once.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Opening {
     Grow,
@@ -193,6 +195,12 @@ pub enum Opening {
 /// Workspaces come in fives: one row of the overview or two.
 fn space_count(n: i64) -> u64 {
     if n <= 5 { 5 } else { 10 }
+}
+
+impl Opening {
+    fn read(chosen: &str) -> Self {
+        match chosen { "fade" => Self::Fade, "none" => Self::None, _ => Self::Grow }
+    }
 }
 
 impl From<&Config> for Prefs {
@@ -328,9 +336,10 @@ impl From<&Config> for Prefs {
                 center: c.overview_place != "corner",
                 windows: match c.overview_windows.as_str() { "still" => Windows::Still, "icons" => Windows::Icons, _ => Windows::Live },
                 scale: match c.overview_size.as_str() { "small" => 0.14, "large" => 0.22, _ => 0.18 },
-                open: match c.overview_open.as_str() { "fade" => Opening::Fade, "none" => Opening::None, _ => Opening::Grow },
+                open: Opening::read(&c.overview_open),
                 count: space_count(c.spaces_count),
             },
+            spotlight_open: Opening::read(&c.spotlight_open),
             control_close: c.control_close.clone(),
             calendar_close: c.calendar_close.clone(),
         }
@@ -580,11 +589,14 @@ mod overview_tests {
     fn unknown_workspace_choices_fall_back_to_the_first() {
         let read = |t: &str| Prefs::from(&toml::from_str::<Config>(t).unwrap());
         let first = read("");
+        assert_eq!(first.spotlight_open, Opening::Grow);
         assert_eq!(first.overview, Overview { center: true, windows: Windows::Live, scale: 0.18, open: Opening::Grow, count: 10 });
         assert_eq!((first.space_numbers, first.space_glide, first.spaces_hover), (10, crate::strip::Glide::Stretch, true));
-        let odd = read("spaces_marks = 'x'\nspaces_count = 99\nspaces_glide = 'x'\noverview_place = 'x'\noverview_windows = 'x'\noverview_size = 'x'\noverview_open = 'x'");
+        let odd = read("spaces_marks = 'x'\nspaces_count = 99\nspaces_glide = 'x'\noverview_place = 'x'\noverview_windows = 'x'\noverview_size = 'x'\noverview_open = 'x'\nspotlight_open = 'x'");
+        assert_eq!(odd.spotlight_open, Opening::Grow);
         assert_eq!((odd.overview, odd.space_numbers, odd.space_glide), (first.overview, first.space_numbers, first.space_glide));
-        let other = read("spaces_marks = 'dots'\nspaces_count = -3\noverview_place = 'corner'\noverview_windows = 'icons'\noverview_open = 'none'");
+        let other = read("spaces_marks = 'dots'\nspaces_count = -3\noverview_place = 'corner'\noverview_windows = 'icons'\noverview_open = 'none'\nspotlight_open = 'fade'");
+        assert_eq!(other.spotlight_open, Opening::Fade);
         assert_eq!((other.space_numbers, other.overview.count, other.overview.center), (0, 5, false));
         assert_eq!((other.overview.windows, other.overview.open), (Windows::Icons, Opening::None));
     }

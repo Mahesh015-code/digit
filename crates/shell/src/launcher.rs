@@ -1,7 +1,9 @@
 use crate::app::App;
 use crate::compositor;
+use crate::config::Opening;
 use crate::draw::{self, Face};
 use crate::feel::{self, Feel};
+use crate::fly::{self, Shape};
 use crate::providers;
 use gtk::subclass::prelude::*;
 use gtk::{cairo, gdk, gio, glib, graphene, gsk, pango, prelude::*};
@@ -41,6 +43,9 @@ const PANEL_TOP: f64 = PAD + BAR + GAP;
 const FIELD_X: f64 = PAD + 54.0;
 const NARROW: f64 = WIDTH - MODES.len() as f64 * (BUBBLE + BUBBLE_GAP);
 /// How the drawn caret glides to its new spot, quick to start and soft to land.
+/// After how much of the flight out of the island the bar parts into its buttons and the results
+/// unfold.
+const UNFOLD_MS: i64 = 150;
 const CARET: motion::Curve = motion::STANDARD;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -359,6 +364,15 @@ struct State {
     field: gtk::Text,
     lift: crate::lift::Lift,
     rise: Tween,
+    how: Opening,
+    /// Its way out of the island, and the island as it left it, in the canvas's coordinates.
+    fly: Tween,
+    from: Shape,
+    /// How far the flight has everything moved down right now.
+    dy: f64,
+    /// Until when the bar stays whole and the results wait.
+    unfold: i64,
+    output: String,
     css: gtk::CssProvider,
     open: bool,
     mode: Mode,
@@ -611,6 +625,12 @@ impl Launcher {
             field,
             lift,
             rise: Tween::still(0.0),
+            how: Opening::Grow,
+            fly: Tween::still(0.0),
+            from: Shape::default(),
+            dy: 0.0,
+            unfold: 0,
+            output: String::new(),
             css,
             open: false,
             mode: Mode::All,
@@ -910,6 +930,7 @@ impl Launcher {
             };
             (compositor::focused_output(), windows, focused, instances)
         });
+        let here = app.spaces.borrow().iter().find(|s| s.focused).map(|s| s.output.clone());
         let found_in = providers::discover(&app, &table);
         let scopes = providers::scopes(&app, &table);
         {
@@ -922,7 +943,7 @@ impl Launcher {
             s.opening = s.opening.wrapping_add(1);
             s.seen.clear();
             s.looking.clear();
-            s.place = None;
+            s.settle_on(here.as_deref());
             s.files_focus = focused.as_ref().is_some_and(|(_, id)| id.eq_ignore_ascii_case("dev.digit.Files"));
             s.files_folder = None;
             if s.scrim.is_none() {
@@ -938,8 +959,33 @@ impl Launcher {
             s.open = true;
             s.mode = Mode::All;
             let now = glib::monotonic_time();
-            s.fade.go(1.0, now, 240, motion::STANDARD);
-            s.rise.go(1.0, now, 560, motion::SETTLE);
+            let how = s.app.prefs.borrow().spotlight_open;
+            s.how = how;
+            s.unfold = 0;
+            match s.how {
+                Opening::Grow if !motion::reduced() => {
+                    if s.fly.value(now) < 0.01 {
+                        s.bar.set(WIDTH);
+                        s.bubbles.set(0.0);
+                        s.rise.set(0.0);
+                    }
+                    s.unfold = now + UNFOLD_MS * 1000;
+                    s.rise.after(1.0, now, UNFOLD_MS, motion::BOUNCE_MS, motion::bounce());
+                    s.fade.go(1.0, now, 120, motion::STANDARD);
+                    fly::leave(&s.app, &s.output);
+                    fly::out(&mut s.fly, now);
+                }
+                Opening::Fade => {
+                    s.fly.set(1.0);
+                    s.fade.go(1.0, now, 240, motion::STANDARD);
+                    s.rise.go(1.0, now, motion::BOUNCE_MS, motion::bounce());
+                }
+                _ => {
+                    s.fly.set(1.0);
+                    s.fade.set(1.0);
+                    s.rise.set(1.0);
+                }
+            }
             s.window.set_keyboard_mode(KeyboardMode::Exclusive);
         }
         self.style();
@@ -965,14 +1011,11 @@ impl Launcher {
                 s.files_folder = focused.and_then(|(_, title)| title).filter(|t| !t.is_empty());
                 s.windows = windows;
                 s.prism = instances;
+                // The compositor knows better which screen is in use than the last it told of.
+                if output.is_some_and(|o| o != s.output && s.settle_on(Some(&o)))
+                    && let (Some(scrim), Some((m, _))) = (&s.scrim, &s.place)
                 {
-                    if let Some(m) = crate::screens::for_output(output.as_deref()) {
-                        let top = (m.geometry().height() as f64 * 0.22 - PAD).max(0.0) as i32;
-                        s.window.set_margin(Edge::Top, top);
-                        s.window.set_monitor(Some(&m));
-                        s.place = Some((m.clone(), top));
-                        if let Some(scrim) = &s.scrim { scrim.set_monitor(Some(&m)); }
-                    }
+                    scrim.set_monitor(Some(m));
                 }
             }
             Launcher(state).search();
@@ -987,8 +1030,27 @@ impl Launcher {
             s.open = false;
             s.asking = s.asking.wrapping_add(1);
             let now = glib::monotonic_time();
-            s.fade.go(0.0, now, 200, motion::STANDARD);
-            s.rise.go(0.0, now, motion::PANEL_CLOSE_MS, motion::LEAVE);
+            match s.how {
+                Opening::Grow => {
+                    // The results and buttons fold into the bar, and the bar into the island.
+                    s.fade.go(0.0, now, 90, motion::FAST_EFFECTS);
+                    s.rise.go(0.0, now, 90, motion::FAST_EFFECTS);
+                    s.bubbles.go(0.0, now, 90, motion::FAST_EFFECTS);
+                    s.panel.go(0.0, now, 120, motion::EMPHASIZED_DECEL);
+                    s.bar.go(WIDTH, now, 120, motion::EMPHASIZED_DECEL);
+                    fly::back(&mut s.fly, now);
+                    let weak = Rc::downgrade(&self.0);
+                    fly::land(&s.app, s.output.clone(), move || weak.upgrade().is_none_or(|s| !s.borrow().open));
+                }
+                Opening::Fade => {
+                    s.fade.go(0.0, now, 200, motion::STANDARD);
+                    s.rise.go(0.0, now, motion::PANEL_CLOSE_MS, motion::LEAVE);
+                }
+                Opening::None => {
+                    s.fade.set(0.0);
+                    s.rise.set(0.0);
+                }
+            }
             s.caret_shown = false;
             if let Some(id) = s.caret_blink.take() { id.remove(); }
             (s.window.clone(), s.caret_paint.clone(), s.scrim.take())
@@ -1454,15 +1516,24 @@ impl Launcher {
         let now = glib::monotonic_time();
         let height = if s.lines.is_empty() { 0.0 } else { (s.content() + 2.0 * INSET).min(MAX_PANEL) };
         let first = s.panel.target() < 1.0;
+        let wait = (s.unfold - now) / 1000;
         if s.open {
-            if first {
+            if wait > 0 {
+                s.panel.after(height, now, wait, 280, motion::EMPHASIZED_DECEL);
+            } else if first {
                 s.panel.go(height, now, 280, motion::EMPHASIZED_DECEL);
             } else {
                 s.panel.go(height, now, 180, motion::STANDARD);
             }
             let bubbles = raw.is_empty();
-            s.bubbles.go(if bubbles { 1.0 } else { 0.0 }, now, 180, motion::STANDARD);
-            s.bar.go(if bubbles { NARROW } else { WIDTH }, now, 260, motion::DEFAULT_SPATIAL);
+            let (shown, bar) = if bubbles { (1.0, NARROW) } else { (0.0, WIDTH) };
+            if wait > 0 {
+                s.bubbles.after(shown, now, wait, 180, motion::STANDARD);
+                s.bar.after(bar, now, wait, 260, motion::springy(motion::DEFAULT_SPATIAL));
+            } else {
+                s.bubbles.go(shown, now, 180, motion::STANDARD);
+                s.bar.go(bar, now, 260, motion::DEFAULT_SPATIAL);
+            }
         }
         s.scroll.set(0.0);
         drop(s);
@@ -1751,6 +1822,37 @@ fn encode(text: &str) -> String {
 }
 
 impl State {
+    /// Puts it on `output`'s screen. The surface goes up to the edge, for it to come out of the
+    /// island there; what it shows starts at its place. Whether that's a known screen.
+    fn settle_on(&mut self, output: Option<&str>) -> bool {
+        let Some(m) = crate::screens::for_output(output) else { return false };
+        let (wide, tall) = (m.geometry().width() as f64, m.geometry().height() as f64);
+        let top = (tall * 0.22 - PAD).max(0.0) as i32;
+        self.output = kit::screens::name(&m);
+        self.lift.set_margin_top(top);
+        self.window.set_default_size(SURFACE_W as i32, top + SURFACE_H as i32);
+        self.window.set_monitor(Some(&m));
+        self.from = fly::origin(&self.app, &self.output, wide, false);
+        self.from.rect.0 -= (wide - SURFACE_W) / 2.0;
+        self.from.rect.1 -= top as f64;
+        self.place = Some((m, top));
+        true
+    }
+
+    /// The bar on its way out of the island, or in its place.
+    fn flying(&self, now: i64) -> Shape {
+        let to = Shape { rect: (PAD, PAD, self.bar.value(now), BAR), r: pill(BAR, self.app.round()) };
+        fly::at(self.from, to, self.fly.value(now).max(0.0))
+    }
+
+    /// How much shows of the bar, and of what's on it and below it.
+    fn shows(&self, now: i64) -> (f64, f64) {
+        let fade = self.fade.value(now).clamp(0.0, 1.0);
+        if self.how != Opening::Grow { return (fade, fade); }
+        let k = self.fly.value(now);
+        (fly::body(k), fade * ((k - 0.86) / 0.12).clamp(0.0, 1.0))
+    }
+
     fn content(&self) -> f64 {
         self.lines.iter().map(Line::height).sum()
     }
@@ -1827,12 +1929,17 @@ impl State {
     }
 
     fn step(&mut self, now: i64) -> bool {
-        let fade = self.fade.value(now).clamp(0.0, 1.0);
-        self.field.set_opacity(fade);
-        self.caret_paint.set_opacity(fade);
-        let rise = self.rise.value(now);
-        let dy = if self.open { -10.0 } else { -6.0 } * (1.0 - rise);
-        self.lift.set(1.0, dy);
+        let (_, shown) = self.shows(now);
+        self.field.set_opacity(shown);
+        self.caret_paint.set_opacity(shown);
+        self.dy = if self.how == Opening::Grow {
+            // All of it goes along with the bar.
+            let at = self.flying(now).rect;
+            at.1 + at.3 / 2.0 - PAD - BAR / 2.0
+        } else {
+            (if self.open { -10.0 } else { -6.0 }) * (1.0 - self.rise.value(now))
+        }.round();
+        self.lift.set(1.0, self.dy);
         let want = (self.bar.value(now) - 54.0 - 22.0).max(40.0) as i32;
         if want != self.field_w {
             self.field.set_size_request(want, 34);
@@ -1841,7 +1948,8 @@ impl State {
                 self.retarget_caret(now);
             }
         }
-        let rect = if self.open { (0, 0, SURFACE_W as i32, SURFACE_H as i32) } else { (0, 0, 1, 1) };
+        let top = self.place.as_ref().map_or(0, |p| p.1);
+        let rect = if self.open { (0, top, SURFACE_W as i32, SURFACE_H as i32) } else { (0, 0, 1, 1) };
         if rect != self.region {
             if let Some(surface) = self.window.surface() {
                 surface.set_input_region(Some(&cairo::Region::create_rectangle(&cairo::RectangleInt::new(rect.0, rect.1, rect.2, rect.3))));
@@ -1851,7 +1959,7 @@ impl State {
         if self.caret_shown && !self.caret.settled(now) {
             self.caret_paint.queue_draw();
         }
-        let moving = [&self.fade, &self.rise, &self.panel, &self.bar, &self.bubbles, &self.scroll, &self.pill_y, &self.pill_h, &self.tip].iter().any(|t| !t.settled(now))
+        let moving = [&self.fade, &self.rise, &self.fly, &self.panel, &self.bar, &self.bubbles, &self.scroll, &self.pill_y, &self.pill_h, &self.tip].iter().any(|t| !t.settled(now))
             || self.glow.iter().any(|t| !t.settled(now))
             || (self.caret_shown && !self.caret.settled(now))
             || !self.clear_glow.settled(now)
@@ -1865,6 +1973,7 @@ impl State {
                 }
             });
             self.panel.set(0.0);
+            self.fly.set(0.0);
             self.lines.clear();
             self.items.clear();
             self.seen.clear();
@@ -1903,15 +2012,15 @@ impl State {
     }
 
     fn draw(&mut self, s: &gtk::Snapshot, now: i64) {
-        let fade = self.fade.value(now).clamp(0.0, 1.0);
-        if fade < 0.003 {
+        let (body, inner) = self.shows(now);
+        if body < 0.003 {
             return;
         }
         let pal = self.app.palette_at(now);
         let app = self.app.clone();
         let cfg = &app.cfg;
         let canvas = self.canvas.clone();
-        s.push_opacity(fade);
+        s.push_opacity(body);
         self.layout = Layout {
             height: self.panel.value(now),
             top: PANEL_TOP + INSET - self.scroll.value(now).round(),
@@ -1922,7 +2031,17 @@ impl State {
         let mid = PAD + BAR / 2.0;
         let round = app.round();
         let corner = pill(BUBBLE, round);
-        slab(s, &rounded(PAD, PAD, bar_w, BAR, corner), pal.body);
+        let grows = self.how == Opening::Grow;
+        if grows {
+            let (at, k) = (self.flying(now), self.fly.value(now));
+            s.push_opacity(fly::shadow(k));
+            shadow(s, &rounded(PAD, PAD, bar_w, BAR, corner));
+            s.pop();
+            face(s, &rounded(at.rect.0, at.rect.1 - self.dy, at.rect.2, at.rect.3, at.r), pal.body);
+        } else {
+            slab(s, &rounded(PAD, PAD, bar_w, BAR, corner), pal.body);
+        }
+        s.push_opacity(if grows { inner } else { 1.0 });
         match MODES.iter().find(|m| m.0 == self.shown) {
             Some(m) => draw::icon(s, &canvas, cfg, m.1, 24.0, true, pal.accent, PAD + 30.0, mid),
             None => draw::icon(s, &canvas, cfg, "search", 24.0, false, pal.ink_meta, PAD + 30.0, mid),
@@ -1994,6 +2113,7 @@ impl State {
             draw::text(s, &canvas, cfg, &hint, 12.0, Face::Text(420), pal.ink_meta, x + 20.0 + lw, y + 14.0, hw + 2.0, pango::Alignment::Left);
             s.pop();
         }
+        s.pop();
         s.pop();
     }
 

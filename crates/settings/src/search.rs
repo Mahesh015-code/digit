@@ -63,6 +63,7 @@ fn row_words(title: &str) -> &'static str {
         "Show on hover" => "workspace numbers scroll notch clock",
         "Place" => "workspace overview center corner super tab",
         "Windows" => "overview live preview thumbnails icons",
+        "Spotlight opening" => "animation grow expand fade island search",
         "Opening" => "overview animation grow expand fade",
         "Motion" => "animations quickshell end-4 curves",
         "Speed" => "animations slow fast",

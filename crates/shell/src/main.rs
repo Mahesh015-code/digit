@@ -36,6 +36,7 @@ mod draw;
 mod emoji;
 mod feel;
 mod filemanager;
+mod fly;
 mod free;
 mod gamebar;
 mod glide;

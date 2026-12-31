@@ -1,10 +1,11 @@
 //! The overview: the workspaces in the middle of the screen, five in a row, each window at its
-//! place in them with its picture. It grows out of the workspace pill and goes back into it.
+//! place in them with its picture. It grows out of the island and goes back into it.
 //! The panel in a corner (`spaces`) is the other choice, and opens this one when it's chosen.
 use crate::app::App;
 use crate::compositor;
 use crate::config::{Opening, Windows};
 use crate::draw::{self, Face};
+use crate::fly::{self, Rect, Shape};
 use crate::paint::Paint;
 use crate::spaces::{self, CHIP_H, Chip, Target};
 use crate::windowshot::Shots;
@@ -25,8 +26,6 @@ const WINDOW_R: f64 = 8.0;
 /// The app's icon: over a picture, and at most without one.
 const BADGE: f64 = 22.0;
 const ICON: f64 = 44.0;
-
-type Rect = (f64, f64, f64, f64);
 
 fn inside(r: Rect, x: f64, y: f64) -> bool {
     x >= r.0 && x <= r.0 + r.2 && y >= r.1 && y <= r.1 + r.3
@@ -147,7 +146,7 @@ struct State {
     open: bool,
     grid: Grid,
     /// Where it grows from, on the screen.
-    origin: Rect,
+    from: Shape,
     cells: Vec<Cell>,
     chips: Vec<Chip>,
     shots: Option<Shots>,
@@ -236,7 +235,7 @@ fn build(app: &Rc<App>) -> Shared {
         output: String::new(),
         open: false,
         grid: Grid::default(),
-        origin: Rect::default(),
+        from: Shape::default(),
         cells: Vec::new(),
         chips: Vec::new(),
         shots: None,
@@ -461,11 +460,15 @@ fn show(st: &Shared, output: Option<String>) {
         s.open = true;
         (s.cursor, s.hot, s.drag, s.dropped) = (None, None, None, false);
         let look = s.app.prefs.borrow().overview;
-        s.origin = s.pill().unwrap_or_else(|| { let (w, _) = s.screen(); (w / 2.0 - 60.0, 4.0, 120.0, 28.0) });
         let now = glib::monotonic_time();
         match look.open {
             Opening::None => s.rise.set(1.0),
-            _ => s.rise.go(1.0, now, if look.open == Opening::Grow { 460 } else { 240 }, if look.open == Opening::Grow { motion::EMPHASIZED_DECEL } else { motion::STANDARD }),
+            Opening::Fade => s.rise.go(1.0, now, 240, motion::STANDARD),
+            Opening::Grow => {
+                s.from = fly::origin(&s.app, &s.output, s.screen().0, true);
+                fly::leave(&s.app, &s.output);
+                fly::out(&mut s.rise, now);
+            }
         }
         // As with the menu bar's menus, keep the keyboard here: Hyprland's
         // focus-follows-mouse must not dismiss a panel opened by a shortcut.
@@ -520,7 +523,11 @@ fn close(st: &Shared) {
         match how {
             Opening::None => s.rise.set(0.0),
             Opening::Fade => s.rise.go(0.0, now, 160, motion::STANDARD),
-            Opening::Grow => s.rise.go(0.0, now, 260, motion::LEAVE),
+            Opening::Grow => {
+                fly::back(&mut s.rise, now);
+                let weak = Rc::downgrade(st);
+                fly::land(&s.app, s.output.clone(), move || weak.upgrade().is_none_or(|st| !st.borrow().open));
+            }
         }
         s.window.set_keyboard_mode(KeyboardMode::None);
     }
@@ -634,11 +641,6 @@ impl State {
         monitor.map_or((1920.0, 1080.0), |m| (m.geometry().width() as f64, m.geometry().height() as f64))
     }
 
-    /// The workspace pill on this screen.
-    fn pill(&self) -> Option<Rect> {
-        self.app.notches.borrow().iter().find_map(|n| n.pill_on(&self.output))
-    }
-
     fn cell_at(&self, x: f64, y: f64) -> Option<usize> {
         let p = self.grid.panel();
         (0..self.cells.len()).find(|&i| inside(self.grid.cell(i), x - p.0, y - p.1))
@@ -658,7 +660,7 @@ impl State {
 
     fn draw(&self, s: &gtk::Snapshot) {
         let now = self.paint.frame_clock().map(|c| c.frame_time()).unwrap_or_else(glib::monotonic_time);
-        let rise = self.rise.value(now).clamp(0.0, 1.0);
+        let rise = self.rise.value(now).max(0.0);
         if rise < 0.003 {
             return;
         }
@@ -666,10 +668,11 @@ impl State {
         let pal = self.app.palette_at(now);
         let round = self.app.round();
         let to = self.grid.panel();
-        let (rect, radius, body, inner) = opened(look.open, self.origin, to, RADIUS * round, rise);
+        let (rect, radius, body, inner) = opened(look.open, self.from, to, RADIUS * round, rise);
         s.push_opacity(body);
         let shape = draw::round(rect.0, rect.1, rect.2, rect.3, radius);
-        s.append_outset_shadow(&shape, &gdk::RGBA::new(0.0, 0.0, 0.0, 0.34 * rise as f32), 0.0, 10.0, 0.0, 30.0);
+        let (under, dark) = if look.open == Opening::Grow { (draw::round(to.0, to.1, to.2, to.3, RADIUS * round), fly::shadow(rise)) } else { (shape, rise) };
+        s.append_outset_shadow(&under, &gdk::RGBA::new(0.0, 0.0, 0.0, 0.34 * dark as f32), 0.0, 10.0, 0.0, 30.0);
         draw::fill(s, &shape, pal.body.alpha(1.0));
         s.push_rounded_clip(&shape);
         s.push_opacity(inner);
@@ -750,12 +753,11 @@ impl State {
 
 /// The panel `k` of the way open: where it is, its corners, and how much of it and of what's
 /// on it shows.
-fn opened(how: Opening, from: Rect, to: Rect, radius: f64, k: f64) -> (Rect, f64, f64, f64) {
-    let mix = |a: f64, b: f64| a + (b - a) * k;
+fn opened(how: Opening, from: Shape, to: Rect, radius: f64, k: f64) -> (Rect, f64, f64, f64) {
     match how {
         Opening::Grow => {
-            let rect = (mix(from.0, to.0), mix(from.1, to.1), mix(from.2, to.2), mix(from.3, to.3));
-            (rect, mix(from.3 / 2.0, radius), (k / 0.06).min(1.0), ((k - 0.08) / 0.45).clamp(0.0, 1.0))
+            let at = fly::at(from, Shape { rect: to, r: radius }, k);
+            (at.rect, at.r, fly::body(k), fly::inside(k))
         }
         _ => {
             let z = 0.97 + 0.03 * k;
@@ -844,10 +846,10 @@ mod tests {
     }
 
     #[test]
-    fn it_grows_from_the_pill_and_ends_in_the_middle_whichever_way_it_opens() {
-        let (from, to) = ((836.0, 5.0, 248.0, 28.0), grid(10, 0).panel());
+    fn it_grows_from_the_island_and_ends_in_the_middle_whichever_way_it_opens() {
+        let (from, to) = (Shape { rect: (836.0, 5.0, 248.0, 28.0), r: 14.0 }, grid(10, 0).panel());
         let start = opened(Opening::Grow, from, to, RADIUS, 0.0);
-        assert_eq!((start.0, start.1, start.3), (from, 14.0, 0.0));
+        assert_eq!((start.0, start.1, start.3), (from.rect, 14.0, 0.0));
         for how in [Opening::Grow, Opening::Fade, Opening::None] {
             let end = opened(how, from, to, RADIUS, 1.0);
             assert!((end.0.0 - to.0).abs() < 0.01 && (end.0.2 - to.2).abs() < 0.01);

@@ -86,8 +86,10 @@ pub struct Config {
     /// What windows look like in the overview: "live", "still" or "icons".
     pub overview_windows: String,
     pub overview_size: String,
-    /// How the overview opens: "grow" (out of the workspace pill), "fade" or "none".
+    /// How the overview opens: "grow" (out of the island), "fade" or "none".
     pub overview_open: String,
+    /// How Spotlight opens, the same ways.
+    pub spotlight_open: String,
     pub control_close: String,
     pub calendar_close: String,
     pub notifications: bool,
@@ -277,6 +279,7 @@ impl Default for Config {
             overview_windows: "live".into(),
             overview_size: "medium".into(),
             overview_open: "grow".into(),
+            spotlight_open: "grow".into(),
             control_close: "leave".into(),
             calendar_close: "leave".into(),
             notifications: true,

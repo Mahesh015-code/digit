@@ -225,6 +225,8 @@ struct View {
     output: String,
     open: bool,
     hovered: bool,
+    /// How much larger it is for a moment, as something leaves it or comes back.
+    give: (f64, f64),
     dwell: u64,
     leave: u64,
     w: Tween,
@@ -393,6 +395,7 @@ impl Notch {
             output: monitor.connector().map(|c| c.to_string()).unwrap_or_default(),
             open: false,
             hovered: false,
+            give: (0.0, 0.0),
             dwell: 0,
             leave: 0,
             w: Tween::still(CENTRE),
@@ -933,6 +936,39 @@ impl Notch {
         let v = self.0.borrow();
         let float = v.float.target().clamp(0.0, 1.0);
         (v.app.dock() == Dock::Screen).then(|| crate::intro::Rest { top: v.lift_at(float), width: v.w.target(), depth: v.header() + v.depth.target().max(0.0), radius: v.r.target(), float })
+    }
+
+    /// Where what comes out of the closed island starts on `output`'s screen: its shape, or a spot
+    /// over the edge while it's hidden. Under a bar that's one piece, the workspace pill if `pill`,
+    /// or the clock.
+    pub fn port(&self, output: &str, pill: bool) -> Option<crate::fly::Shape> {
+        let v = self.0.borrow();
+        if v.output != output { return None; }
+        let screen = v.monitor.geometry().width() as f64;
+        if v.app.wide() || v.app.dock() != Dock::Screen {
+            drop(v);
+            let (x, y, w, h) = self.pill_on(output)?;
+            let x = if pill { x } else { (screen - w) / 2.0 };
+            return Some(crate::fly::Shape { rect: (x, y, w, h), r: h / 2.0 });
+        }
+        let more = (v.clock_width() - v.text_width("00:00", 16.0, Face::Number(500))).max(0.0);
+        let at = if v.open { closed(&v.app, more) } else { self.rest()? };
+        let top = if v.notch_hidden() { -at.depth } else { at.top };
+        Some(crate::fly::Shape { rect: ((screen - at.width) / 2.0, top, at.width, at.depth), r: at.radius })
+    }
+
+    /// The island dips as something leaves it, or swells as something comes back into it.
+    pub fn give(&self, out: bool) {
+        if motion::reduced() || self.0.try_borrow().map_or(true, |v| v.open || v.app.wide()) { return; }
+        let set = |n: &Notch, give| {
+            if let Ok(mut v) = n.0.try_borrow_mut() { v.give = give; }
+            n.refresh();
+        };
+        set(self, if out { (-SWELL.0, -SWELL.1) } else { SWELL });
+        let weak = Rc::downgrade(&self.0);
+        glib::timeout_add_local_once(Duration::from_millis(100), move || {
+            if let Some(v) = weak.upgrade() { set(&Notch(v), (0.0, 0.0)); }
+        });
     }
 
     pub fn destroy(&self) {
@@ -1586,6 +1622,7 @@ impl View {
     fn outline(&self, head: &Head, now: i64) -> (f64, f64, f64) {
         let (w, depth, r) = self.geometry(head, now);
         let r = self.rounded(r, depth);
+        let (w, depth) = if self.open { (w, depth) } else { (w + self.give.0, depth + self.give.1) };
         // Nothing of a bar as wide as the screen gets wider.
         if self.hovered && matches!(head, Head::Idle(_) | Head::Call) && !self.app.wide() && !motion::reduced() {
             (w + SWELL.0, depth + SWELL.1, r + SWELL.1 / 2.0)

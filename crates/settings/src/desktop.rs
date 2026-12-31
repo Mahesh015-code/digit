@@ -130,7 +130,7 @@ pub(crate) fn controlled(key: &str) -> Option<&'static str> {
 /// `still`: Compositor animations is off, which stops the compositor's animations on its own.
 fn controlled_in(key: &str, motion: bool, effects: bool, still: bool) -> Option<&'static str> {
     match key {
-        "smooth_scroll" | "smooth_caret" | "intro" | "intro_sound" | "compositor_motion" | "hypr_window_anim" | "hypr_workspace_anim" | "niri_motion" | "desktop_motion" | "desktop_lyrics_beat" | "desktop_glow" | "desktop_snow" | "lock_motion" | "spaces_glide" | "overview_open" | "hypr_motion" | "hypr_motion_speed" if motion => Some("Off while Reduce motion is on"),
+        "smooth_scroll" | "smooth_caret" | "intro" | "intro_sound" | "compositor_motion" | "hypr_window_anim" | "hypr_workspace_anim" | "niri_motion" | "desktop_motion" | "desktop_lyrics_beat" | "desktop_glow" | "desktop_snow" | "lock_motion" | "spaces_glide" | "overview_open" | "spotlight_open" | "hypr_motion" | "hypr_motion_speed" if motion => Some("Off while Reduce motion is on"),
         key if motion && Part::ALL.iter().any(|p| p.key() == key) => Some("Off while Reduce motion is on"),
         "hypr_window_anim" | "hypr_workspace_anim" | "hypr_motion" | "hypr_motion_speed" | "niri_motion" if still => Some("Off while Compositor animations is off"),
         "hypr_blur" | "hypr_shadow" | "menubar_look" | "desktop_glow" | "desktop_snow" if effects => Some("Off while Reduce effects is on"),
@@ -1075,6 +1075,7 @@ fn effects(body: &gtk::Box, t: &toml::Table) {
         toggle(&look, icon, title, sub, part.key(), part.chosen(t))
     }).collect();
     rows.extend([
+        choice(&look, "search", "Spotlight opening", "", "spotlight_open", &[("grow", "From the island"), ("fade", "Fade"), ("none", "None")], &prefs::get_str(t, "spotlight_open", "grow")).row,
         toggle(&look, "widgets", "Widget animations", "", "desktop_motion", prefs::get_bool(t, "desktop_motion", true)),
         toggle(&look, "lock_open", "Lock and unlock animation", "", "lock_motion", prefs::get_bool(t, "lock_motion", true)),
         toggle(&look, "swipe_vertical", "Smooth scrolling", "", "smooth_scroll", prefs::get_bool(&t, "smooth_scroll", true)),
@@ -1397,7 +1398,7 @@ fn overview(body: &gtk::Box, t: &toml::Table) {
     let rows = [
         choice(&card, "preview", "Windows", "Live pictures use some power while it's open", "overview_windows", &[("live", "Live"), ("still", "Still"), ("icons", "Icons only")], &s("overview_windows", "live")),
         choice(&card, "zoom_out_map", "Size", "", "overview_size", &[("small", "Small"), ("medium", "Medium"), ("large", "Large")], &s("overview_size", "medium")),
-        choice(&card, "open_in_full", "Opening", "", "overview_open", &[("grow", "Grow from the pill"), ("fade", "Fade"), ("none", "None")], &s("overview_open", "grow")),
+        choice(&card, "open_in_full", "Opening", "", "overview_open", &[("grow", "Grow from the island"), ("fade", "Fade"), ("none", "None")], &s("overview_open", "grow")),
     ];
     for r in &rows {
         place.enable_when(&r.row, |v| v == "center");
@@ -2956,7 +2957,7 @@ mod reduction_tests {
 
     #[test]
     fn each_child_is_controlled_only_by_its_own_master() {
-        for (key, motion) in [("smooth_scroll", true), ("smooth_caret", true), ("intro", true), ("intro_sound", true), ("compositor_motion", true), ("hypr_window_anim", true), ("hypr_workspace_anim", true), ("niri_motion", true), ("hypr_motion", true), ("spaces_glide", true), ("overview_open", true), ("desktop_lyrics_beat", true), ("button_motion", true), ("dock_glide_motion", true), ("snap_motion", true), ("bounce_motion", true), ("hypr_shadow", false), ("hypr_blur", false), ("menubar_look", false)] {
+        for (key, motion) in [("smooth_scroll", true), ("smooth_caret", true), ("intro", true), ("intro_sound", true), ("compositor_motion", true), ("hypr_window_anim", true), ("hypr_workspace_anim", true), ("niri_motion", true), ("hypr_motion", true), ("spaces_glide", true), ("overview_open", true), ("spotlight_open", true), ("desktop_lyrics_beat", true), ("button_motion", true), ("dock_glide_motion", true), ("snap_motion", true), ("bounce_motion", true), ("hypr_shadow", false), ("hypr_blur", false), ("menubar_look", false)] {
             assert_eq!(controlled_in(key, false, false, false), None);
             assert_eq!(controlled_in(key, !motion, motion, false), None);
             assert_eq!(controlled_in(key, motion, !motion, false), Some(if motion { "Off while Reduce motion is on" } else { "Off while Reduce effects is on" }));
