@@ -733,6 +733,70 @@ pub fn minimize_window(id: u64) -> bool {
     )
 }
 
+/// A window as Hyprland writes it: "0x55d2efc4a070".
+pub fn address(text: &str) -> Option<u64> {
+    u64::from_str_radix(text.strip_prefix("0x")?, 16).ok()
+}
+
+/// Has the shell minimize a window, which it animates.
+fn ask_shell(id: u64) -> bool {
+    std::process::Command::new(crate::hyprconf::bin().join("digitctl")).args(["key", "minimize", &format!("0x{id:x}")]).status().is_ok_and(|s| s.success())
+}
+
+/// The tags of a window whose picture moves in its stead (see `digit-rules.lua`): it doesn't
+/// move by itself, and it isn't seen.
+const STILL: &str = "digit-still";
+const UNSEEN: &str = "digit-unseen";
+/// After how long an unseen window shows again by itself, whatever became of the shell.
+const UNSEEN_MS: u32 = 2500;
+
+/// How round the window's corners are.
+pub fn corner(w: &Win) -> f64 {
+    if w.fullscreen { return 0.0; }
+    hypr(&format!("getprop address:0x{:x} rounding", w.id)).and_then(|r| r.trim().parse().ok()).unwrap_or(0.0)
+}
+
+/// Minimizes a window at once, without any animation of its own.
+pub fn put_away(id: u64) -> bool {
+    hypr_tag(id, '+', STILL);
+    let done = minimize_window(id);
+    hypr_tag(id, '-', UNSEEN);
+    done
+}
+
+/// Restores a minimized window without it being seen, for [`unveil`] to show. None when it can't
+/// be hidden or isn't there; it's as it was then.
+pub fn bring_back_unseen(id: u64) -> Option<Win> {
+    let set = hypr(&format!("eval {}", unseen_timer(id))).is_some_and(|r| r.trim() == "ok");
+    let hidden = set && hypr_tag(id, '+', STILL) && hypr_tag(id, '+', UNSEEN)
+        && hypr(&format!("getprop address:0x{id:x} opacity")).and_then(|r| r.trim().parse::<f64>().ok()) == Some(0.0);
+    let back = if hidden && restore(id) { windows().into_iter().find(|w| w.id == id && !w.minimized) } else { None };
+    if back.is_none() {
+        unveil(id);
+        let_be(id);
+    }
+    back
+}
+
+/// Shows it if nothing else did by then; only the last one set for a window counts.
+fn unseen_timer(id: u64) -> String {
+    let untag = |tag: &str| format!("hl.dispatch(hl.dsp.window.tag({{ tag = \"-{tag}\", window = \"address:0x{id:x}\" }}))");
+    format!(
+        "digit_unseen = digit_unseen or {{}} local n = (digit_unseen[\"{id:x}\"] or 0) + 1 digit_unseen[\"{id:x}\"] = n \
+         hl.timer(function() if digit_unseen[\"{id:x}\"] == n then digit_unseen[\"{id:x}\"] = nil {} {} end end, {{ timeout = {UNSEEN_MS}, type = \"oneshot\" }})",
+        untag(UNSEEN), untag(STILL),
+    )
+}
+
+pub fn unveil(id: u64) -> bool {
+    hypr_tag(id, '-', UNSEEN)
+}
+
+/// The window moves by itself again.
+pub fn let_be(id: u64) -> bool {
+    hypr_tag(id, '-', STILL)
+}
+
 pub fn minimize(app_id: &str) -> bool {
     let Some(me) = focused_window().filter(|w| w.app_id == app_id) else { return false };
     match which() {
@@ -745,7 +809,7 @@ pub fn minimize(app_id: &str) -> bool {
                 _ => false,
             }
         }
-        Wm::Hyprland => minimize_window(me.id),
+        Wm::Hyprland => ask_shell(me.id) || minimize_window(me.id),
         Wm::Other => false,
     }
 }
@@ -892,6 +956,13 @@ pub fn layouts() -> Option<(Vec<String>, usize)> {
 #[cfg(test)]
 mod minimized_tests {
     use super::*;
+
+    #[test]
+    fn windows_are_told_by_their_address() {
+        assert_eq!([address("0x55d2efc4a070"), address("0xg"), address("55"), address("")], [Some(0x55d2efc4a070), None, None, None]);
+        let timer = unseen_timer(0x2a);
+        assert!(timer.contains("address:0x2a") && timer.contains("\"-digit-unseen\"") && timer.contains("\"-digit-still\"") && !timer.contains('\n'), "{timer}");
+    }
 
     #[test]
     fn the_center_floats_and_the_rest_of_the_screen_tiles() {

@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Duration;
 
+mod genie;
 mod launch_drag;
 mod lively;
 mod stack;
@@ -361,6 +362,16 @@ pub fn seen(screen: (f64, f64)) -> Option<(&'static str, f64, Vec<(String, (f64,
     };
     Some((side, s.geo.reach(), apps))
 }
+
+/// Where window `id` goes when it's minimized on the screen `output`, `screen` big: into its icon.
+fn landing(id: u64, output: &str, screen: (f64, f64)) -> genie::Into {
+    let st = current();
+    let s = st.as_ref().and_then(|st| st.try_borrow().ok());
+    let icon = s.as_ref().filter(|s| s.output == output).and_then(|s| genie::icon(s, id, screen));
+    icon.unwrap_or_else(|| genie::edge(s.map_or(Side::Bottom, |s| s.geo.side), screen))
+}
+
+pub use genie::minimize;
 
 /// The apps kept in the dock.
 pub fn pinned() -> Vec<String> {
@@ -1858,10 +1869,11 @@ fn activate(st: &Shared, i: usize) {
 }
 
 fn focus_window(target: Window) {
+    if target.minimized || genie::is_flying(target.id) {
+        return genie::restore(target.id);
+    }
     glib::spawn_future_local(async move {
-        let _ = gio::spawn_blocking(move || {
-            if target.minimized { let _ = kit::wm::restore(target.id); } else { compositor::focus(target.id); }
-        }).await;
+        let _ = gio::spawn_blocking(move || compositor::focus(target.id)).await;
     });
 }
 

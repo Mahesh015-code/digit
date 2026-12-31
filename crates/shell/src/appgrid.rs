@@ -1630,6 +1630,10 @@ pub fn take_from_dock(id: &str, at: impl Fn((f64, f64)) -> (f64, f64)) -> bool {
     true
 }
 
+pub fn is_open() -> bool {
+    ONE.with(|one| one.borrow().as_ref().is_some_and(|st| st.try_borrow().is_ok_and(|s| s.open)))
+}
+
 /// Closes the grid if it's open, as launching from the dock does.
 pub fn close_if_open() {
     if let Some(st) = ONE.with(|one| one.borrow().clone()) {

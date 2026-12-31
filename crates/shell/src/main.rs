@@ -700,6 +700,11 @@ fn run_lock() {
 
 fn key_cli(args: &[String]) {
     let action = args.first().cloned().unwrap_or_default();
+    if action == "minimize" {
+        // Asked for here only when the shell can't: without its animation then.
+        if let Some(id) = args.get(1).and_then(|id| kit::wm::address(id)).or_else(|| kit::wm::focused_window().map(|w| w.id)) { kit::wm::minimize_window(id); }
+        return;
+    }
     if ipc::running() && ipc::send(&["key".to_string(), action.clone()]).is_ok_and(|r| r == "ok") {
         return;
     }

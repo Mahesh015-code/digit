@@ -67,6 +67,18 @@ impl Shots {
     }
 }
 
+/// A picture of one window at its full size, or none within `wait`.
+pub async fn one(window: &str, wait: Duration) -> Option<Picture> {
+    let (shots, rx) = Shots::start(false);
+    shots.want(HashMap::from([(window.to_string(), 1.0)]));
+    let late = rx.clone();
+    let timer = gtk::glib::timeout_add_local_once(wait, move || { late.close(); });
+    let got = rx.recv().await.ok();
+    // Closed, the timer has run and is gone.
+    if !rx.is_closed() { timer.remove(); }
+    got
+}
+
 impl Drop for Shots {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
@@ -344,6 +356,11 @@ fn shrink(src: &[u8], (w, h): (usize, usize), by: f64, format: wl_shm::Format) -
     let (tw, th) = (((w as f64 * by).round() as usize).clamp(1, w), ((h as f64 * by).round() as usize).clamp(1, h));
     let swap = matches!(format, wl_shm::Format::Abgr8888 | wl_shm::Format::Xbgr8888);
     let solid = matches!(format, wl_shm::Format::Xrgb8888 | wl_shm::Format::Xbgr8888);
+    if (tw, th) == (w, h) && !swap {
+        let mut out = src[..w * h * 4].to_vec();
+        if solid { out.as_chunks_mut::<4>().0.iter_mut().for_each(|p| p[3] = 255); }
+        return (w, h, out);
+    }
     let mut out = Vec::with_capacity(tw * th * 4);
     let mut sums = vec![[0u32; 4]; tw];
     for y in 0..th {
@@ -381,6 +398,7 @@ mod tests {
         assert_eq!(shrink(&src, (2, 2), 0.5, wl_shm::Format::Abgr8888), (1, 1, vec![80, 70, 60, 0]));
         assert_eq!(shrink(&src, (2, 2), 1.0, wl_shm::Format::Argb8888), (2, 2, src.clone()));
         assert_eq!(shrink(&src, (2, 2), 9.0, wl_shm::Format::Argb8888).0, 2, "never larger than the window");
+        assert_eq!(shrink(&src, (2, 2), 1.0, wl_shm::Format::Xrgb8888).2[..8], [0, 10, 20, 255, 100, 110, 120, 255]);
         let odd = vec![7u8; 5 * 3 * 4];
         assert_eq!(shrink(&odd, (5, 3), 0.4, wl_shm::Format::Argb8888), (2, 1, vec![7; 8]));
     }

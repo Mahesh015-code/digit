@@ -37,7 +37,7 @@ that only reads the older configuration syntax cannot load Digit's Lua files.
 | Hide the focused window from screen sharing | Menu action or assigned shortcut | Use a window rule |
 | Exclude matching apps from screencasts | Window rule | Window rule |
 | Open an app on a numbered workspace via a rule | Available | Unavailable |
-| Minimize shortcut | Moves the window to a special workspace | Unavailable |
+| Minimize | Pours the window into its dock icon and moves it to a special workspace | Unavailable |
 | Allow tearing via a window rule | Requires the compositor tearing option | Unavailable |
 
 If you set `XDG_CONFIG_HOME`, use that directory instead of `~/.config`.

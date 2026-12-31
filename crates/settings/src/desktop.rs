@@ -1073,6 +1073,7 @@ fn effects(body: &gtk::Box, t: &toml::Table) {
             Part::AppGrid => ("apps", "App grid pages", ""),
             Part::Screenshot => ("screenshot_region", "Screenshot selection", ""),
             Part::Bounce => ("airline_stops", "Bounce", "The island and panels go a little too far before they settle"),
+            Part::Genie => ("vertical_align_bottom", "Genie effect", "Minimized windows pour into the dock and back out"),
         };
         toggle(&look, icon, title, sub, part.key(), part.chosen(t))
     }).collect();

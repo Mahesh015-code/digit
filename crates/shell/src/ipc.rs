@@ -244,6 +244,10 @@ async fn handle(app: &Rc<App>, words: &[String]) -> String {
                     crate::launcher::clipboard(app);
                     "ok".into()
                 }
+                "minimize" => {
+                    crate::dock::minimize(words.get(2).and_then(|id| kit::wm::address(id)));
+                    "ok".into()
+                }
                 "emoji" => {
                     crate::launcher::emoji(app);
                     "ok".into()

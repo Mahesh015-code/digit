@@ -12,10 +12,11 @@ pub enum Part {
     AppGrid,
     Screenshot,
     Bounce,
+    Genie,
 }
 
 impl Part {
-    pub const ALL: [Part; 8] = [Part::Buttons, Part::DockClicks, Part::DockLaunch, Part::DockGlide, Part::Notifications, Part::AppGrid, Part::Screenshot, Part::Bounce];
+    pub const ALL: [Part; 9] = [Part::Buttons, Part::DockClicks, Part::DockLaunch, Part::DockGlide, Part::Notifications, Part::AppGrid, Part::Screenshot, Part::Bounce, Part::Genie];
 
     /// Its setting, which is on unless it's turned off.
     pub fn key(self) -> &'static str {
@@ -28,6 +29,7 @@ impl Part {
             Part::AppGrid => "appgrid_motion",
             Part::Screenshot => "snap_motion",
             Part::Bounce => "bounce_motion",
+            Part::Genie => "minimize_motion",
         }
     }
 

@@ -79,7 +79,8 @@ fn action(b: &Bind, across: bool) -> Option<String> {
         Act::Terminal => exec(terminal()),
         Act::Window(w) => match w {
             Win::Close => "hl.dsp.window.close()".into(),
-            Win::Minimize => "hl.dsp.window.move({ workspace = \"special:minimized\", follow = false })".into(),
+            // Through the shell, which has it pour into the dock.
+            Win::Minimize => format!("function()\n    local w = hl.get_active_window()\n    if w then hl.exec_cmd({} .. w.address) end\nend", lua_str(&format!("{} key minimize ", bin.join("digitctl").display()))),
             Win::Float => "hl.dsp.window.float({ action = \"toggle\" })".into(),
             Win::Pseudo => "hl.dsp.window.pseudo()".into(),
             Win::Maximize => "per_layout({ default = hl.dsp.window.fullscreen({ mode = 1 }), scrolling = column_maximize })".into(),
@@ -709,12 +710,13 @@ mod tests {
     }
 
     #[test]
-    fn minimize_uses_a_native_silent_move_and_is_unsupported_on_niri() {
+    fn minimize_asks_the_shell_for_the_window_in_use_and_is_unsupported_on_niri() {
         let binds = keybinds::defaults();
         let minimize = binds.iter().find(|b| b.id == "minimize").unwrap();
         assert!(supports(minimize));
         let rendered = render_keybinds(std::slice::from_ref(minimize));
-        assert!(rendered.lines().any(|line| line == "bind(\"SUPER + M\", hl.dsp.window.move({ workspace = \"special:minimized\", follow = false })) -- Minimize window"));
+        let at = rendered.find("bind(\"SUPER + M\", function()").unwrap();
+        assert!(rendered[at..].contains("hl.get_active_window()") && rendered[at..].contains("digitctl key minimize \" .. w.address)") && rendered[at..].contains("end) -- Minimize window"), "{}", &rendered[at..]);
         assert!(!crate::niriconf::supports(minimize));
         assert_eq!(crate::niriconf::render_keybinds(&binds), crate::niriconf::render_keybinds(&binds.into_iter().filter(|b| b.id != "minimize").collect::<Vec<_>>()));
     }

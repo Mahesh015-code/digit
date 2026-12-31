@@ -79,7 +79,7 @@ fn fit(s: &gtk::Snapshot, p: &gdk::Paintable, cx: f64, cy: f64, size: f64) {
     s.restore();
 }
 
-fn overlay(monitor: Option<&gdk::Monitor>, namespace: &str, keys: bool) -> (gtk::Window, Paint) {
+pub(super) fn overlay(monitor: Option<&gdk::Monitor>, namespace: &str, keys: bool) -> (gtk::Window, Paint) {
     let window = gtk::Window::new();
     window.init_layer_shell();
     window.set_layer(Layer::Overlay);
